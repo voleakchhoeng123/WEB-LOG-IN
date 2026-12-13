@@ -48,7 +48,7 @@ const firstAllowedPath = (u) => (LANDING.find(([perm]) => can(u, perm)) || [null
 // Which permission a page needs. 'any' = every staff member, null = nobody but Owners (anything not listed here is closed by default).
 const RULES = [
   [/^\/admin\/?$/, 'any'], // the Dashboard route sends people without the Dashboard permission to their own first page
-  [/^\/admin\/login$/, 'any'], [/^\/admin\/more$/, 'any'], [/^\/admin\/my-account(\/password)?$/, 'any'],
+  [/^\/admin\/login$/, 'any'], [/^\/admin\/more$/, 'any'], [/^\/admin\/my-account(\/password|\/2fa\/(start|confirm|codes|off))?$/, 'any'],
   [/^\/admin\/staff(\/|$)/, 'staff'],
   [/^\/admin\/customers\/\d+\/balance$/, 'balance'],
   [/^\/admin\/customers(\/|$)/, 'customers'],

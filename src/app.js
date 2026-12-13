@@ -19,6 +19,9 @@ const { createActivity } = require('./activity');
 const { createNotices } = require('./notices');
 const { uploadParser, MAX_PROOF } = require('./proofs');
 const { photoParser, MAX_PHOTO } = require('./photos');
+const twofa = require('./twofa');
+const { createHealth } = require('./health');
+const { createBackups } = require('./backup');
 
 const RESET_TTL_MS = 60 * 60 * 1000; // reset links work for 1 hour
 const BCRYPT_ROUNDS = 12;
@@ -231,6 +234,10 @@ function createApp(config = {}) {
         : 'Email or password is incorrect.');
     }
     if (user.suspended_at) return fail(403, 'This account has been suspended. Please contact the shop.');
+    if (user.is_admin && user.totp_on_at) { // the password was right; now the code from the phone
+      req.session.pending2fa = { id: user.id, at: Date.now(), tries: 0 };
+      return res.redirect('/login/code');
+    }
     if (user.is_admin) {
       await logIn(req, user, { admin: true });
       activity.log(user.id, 'admin.login', {});
@@ -240,6 +247,53 @@ function createApp(config = {}) {
     res.redirect('/');
   };
   app.post('/login', limiter(10), signIn);
+
+  // ---------- Two-step login: the second step (admins who turned it on) ----------
+  const PENDING_TTL = 5 * 60 * 1000;
+  const pendingUser = (req) => {
+    const p = req.session.pending2fa;
+    if (!p || Date.now() - p.at > PENDING_TTL) { delete req.session.pending2fa; return null; }
+    const u = q.userById.get(p.id);
+    return u && u.is_admin && u.totp_on_at && !u.suspended_at ? u : null;
+  };
+  app.get('/login/code', guestOnly, (req, res) => {
+    if (!pendingUser(req)) { flash(req, 'error', t('Please log in again.')); return res.redirect('/login'); }
+    res.send(render(req, 'Login code', views.loginCode({ csrf: csrfToken(req) })));
+  });
+  app.post('/login/code', limiter(10), guestOnly, async (req, res) => {
+    const u = pendingUser(req);
+    if (!u) { flash(req, 'error', t('Please log in again.')); return res.redirect('/login'); }
+    const typed = String(req.body.code || '').trim();
+    let ok = false; let viaRecovery = false;
+    const step = twofa.verify(u.totp_secret, typed, { lastStep: u.totp_last_step });
+    if (step !== null) {
+      ok = db.prepare('UPDATE users SET totp_last_step = ? WHERE id = ? AND totp_last_step < ?').run(step, u.id, step).changes === 1;
+    } else if (twofa.looksLikeRecovery(typed)) {
+      let left = []; try { left = JSON.parse(u.totp_recovery || '[]'); } catch { /* none */ }
+      const h = twofa.hashCode(typed);
+      if (left.includes(h)) {
+        db.prepare('UPDATE users SET totp_recovery = ? WHERE id = ?').run(JSON.stringify(left.filter((x) => x !== h)), u.id);
+        ok = true; viaRecovery = true;
+      }
+    }
+    if (!ok) {
+      req.session.pending2fa.tries += 1;
+      if (req.session.pending2fa.tries >= 5) { // too many wrong codes: start again from the password
+        delete req.session.pending2fa;
+        flash(req, 'error', t('Too many wrong codes. Please log in again.'));
+        return res.redirect('/login');
+      }
+      return res.status(401).send(render(req, 'Login code', views.loginCode({ csrf: csrfToken(req), errors: ['That code is not right. Check the time on your phone and try the newest code.'] })));
+    }
+    delete req.session.pending2fa;
+    await logIn(req, u, { admin: true });
+    activity.log(u.id, 'admin.login', {});
+    if (viaRecovery) {
+      activity.log(u.id, 'admin.recovery_used', {});
+      flash(req, 'success', t('You used a recovery code. It cannot be used again. Make new codes in My account if few are left.'));
+    }
+    res.redirect('/admin');
+  });
   // The old admin address keeps working: the page now sends you to the shared Log in page, and a form posted there still signs in.
   app.get('/admin/login', (req, res) => res.redirect(req.user?.is_admin ? '/admin' : '/login'));
   app.post('/admin/login', limiter(10), signIn);
@@ -369,7 +423,11 @@ function createApp(config = {}) {
 
   const notifier = createNotifier({ db, settings: createSettings(db, shop.payments), telegram: config.telegram, baseUrl: cfg.baseUrl,
     log: (m) => console.error(m) });
-  registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, bakong: { token: config.bakongToken, apiBase: config.bakongApi } });
+  const health = createHealth({ db, notifier, settings: createSettings(db, shop.payments), log: (m) => console.error(m) });
+  const bk = config.backup || {};
+  const backups = createBackups({ db, dir: bk.dir || path.join(__dirname, '..', 'backups'), keep: bk.keep || 14,
+    passphrase: bk.passphrase || '', hour: Number.isInteger(bk.hour) ? bk.hour : 3, telegram: config.telegram || {}, log: (m) => console.error(m) });
+  registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, backups, bakong: { token: config.bakongToken, apiBase: config.bakongApi } });
 
   app.use((req, res) => res.status(404).send(render(req, 'Not found', views.message({ heading: 'Page not found', text: "That page doesn't exist." }))));
   app.use((err, req, res, _next) => {
@@ -378,10 +436,11 @@ function createApp(config = {}) {
         body: views.message({ heading: 'Too much data', text: 'That is too much to send at once. Please send less and try again.' }) }));
     }
     console.error(err);
+    health.error(err, `${req.method} ${req.path}`).catch(() => {});
     res.status(500).send(layout({ title: 'Error', body: views.message({ heading: 'Something went wrong', text: 'Please try again.' }) }));
   });
 
-  return { app, db, mailer, notifier, expireUnpaid: app.locals.expireUnpaid, checkKhqr: app.locals.checkKhqr };
+  return { app, db, mailer, notifier, health, backups, expireUnpaid: app.locals.expireUnpaid, checkKhqr: app.locals.checkKhqr };
 }
 
 function escHtml(s) {

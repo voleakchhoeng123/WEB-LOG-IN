@@ -7,6 +7,53 @@ const { helpers: h } = require('./shopViews');
 const { when, csrfInput } = h;
 const permLabel = (key) => t((PERMISSIONS.find((p) => p.key === key) || { label: key }).label);
 
+// My account: two-step login (a 6-digit code from a phone app after the password).
+// States: off; setting up (QR on screen, waiting for the first code); just turned on or new codes (codes shown once); on.
+function twoStep({ u, csrf, setup = null, codes = null, errors = [] }) {
+  const left = (() => { try { return JSON.parse(u.totp_recovery || '[]').length; } catch { return 0; } })();
+  const pw = field('current', 'Your password', 'password', '', 'required autocomplete="current-password"');
+  let body;
+  if (codes) {
+    body = `<p><strong>${t('Save these recovery codes now.')}</strong> ${t('Each one lets you log in once if you lose your phone. They are shown only this time.')}</p>
+      <ul class="recovery-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join('')}</ul>
+      <p class="row"><button type="button" class="btn ghost small" data-copy="${esc(codes.join('\n'))}" data-done="${esc(t('Copied'))}">${t('Copy all')}</button></p>
+      <p class="muted-sm">${t('Write them on paper or keep them in a password manager. Not in an email or chat.')}</p>`;
+  } else if (setup) {
+    body = `${errorList(errors)}
+      <ol class="steps-list">
+        <li>${t('Install an authenticator app on your phone: Google Authenticator or Microsoft Authenticator (free).')}</li>
+        <li>${t('In the app, add an account and scan this QR code:')}
+          <div class="totp-qr" role="img" aria-label="${esc(t('QR code for your authenticator app'))}">${setup.svg}</div>
+          <p class="muted-sm">${t('Cannot scan? Type this key instead:')} <code class="code-txt">${esc(setup.key)}</code></p></li>
+        <li>${t('Type the 6-digit code the app shows, and your password, to finish.')}</li>
+      </ol>
+      <form method="post" action="/admin/my-account/2fa/confirm" novalidate>
+        ${csrfInput(csrf)}
+        ${field('code', 'Code from the app', 'text', '', 'required inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="123456" class="code-input"')}
+        ${pw}
+        <button class="btn">${t('Turn on two-step login')}</button>
+      </form>`;
+  } else if (u.totp_on_at) {
+    body = `${errorList(errors)}
+      <p>${t('On since {when}. After your password, you also type the code from your phone.', { when: esc(when(u.totp_on_at)) })}</p>
+      <p class="muted-sm">${t('Recovery codes left: {n} of 8.', { n: left })}${left <= 2 ? ` <strong class="warn-text">${t('Make new ones soon.')}</strong>` : ''}</p>
+      <form method="post" action="/admin/my-account/2fa/codes" novalidate class="stack-form">
+        ${csrfInput(csrf)}${pw}
+        <div class="row"><button class="btn ghost">${t('Make new recovery codes')}</button>
+          <button class="btn ghost danger-txt" formaction="/admin/my-account/2fa/off">${t('Turn off two-step login')}</button></div>
+      </form>`;
+  } else {
+    body = `${errorList(errors)}
+      <p>${t('Protect the admin with a second step: after your password, you type a 6-digit code from an app on your phone. Someone who steals your password still cannot get in.')}</p>
+      <form method="post" action="/admin/my-account/2fa/start">${csrfInput(csrf)}<button class="btn">${t('Set up two-step login')}</button></form>`;
+  }
+  return `<section class="card inv-card" id="two-step">
+      <div class="shop-head"><h2>${t('Two-step login')}</h2>
+        <span class="badge ${u.totp_on_at ? 'paid' : 'cancelled'}">${u.totp_on_at ? t('On') : t('Off')}</span></div>
+      ${body}
+    </section>`;
+}
+
 // A short sentence about what someone can open.
 const accessSummary = (u) => {
   const perms = permissionsOf(u).filter((k) => k !== 'staff');
@@ -24,7 +71,7 @@ const staffViews = {
     <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>${t('Name')}</th><th>${t('Role')}</th><th>${t('Can open')}</th><th>${t('Last sign-in')}</th><th>${t('Status')}</th></tr></thead>
       <tbody>${staff.map((u) => `<tr>
-        <td><a href="/admin/staff/${u.id}">${esc(u.name)}</a>${u.id === meId ? ` <span class="tag">${t('You')}</span>` : ''}<div class="muted-sm">${esc(u.email)}</div></td>
+        <td><a href="/admin/staff/${u.id}">${esc(u.name)}</a>${u.id === meId ? ` <span class="tag">${t('You')}</span>` : ''}${u.totp_on_at ? ` <span class="tag auto" title="${esc(t('Two-step login is on'))}">🔒 ${t('Login code')}</span>` : ''}<div class="muted-sm">${esc(u.email)}</div></td>
         <td>${esc(t(roleLabel(u)))}</td>
         <td class="muted-sm">${esc(accessSummary(u))}</td>
         <td class="nowrap">${lastSignIn[u.id] ? esc(when(lastSignIn[u.id])) : '<span class="muted-sm">—</span>'}</td>
@@ -77,6 +124,11 @@ const staffViews = {
       </form>
       <p class="muted-sm">${t('They are signed out everywhere and use this password next time.')}</p>
     </section>
+    ${!isMe && u.totp_on_at ? `<section class="card inv-card">
+      <h2>${t('Two-step login')}</h2>
+      <p class="muted-sm">${t('On since {when}. If they lost their phone and their recovery codes, turn it off here; they can sign in with their password and turn it on again with a new phone.', { when: esc(when(u.totp_on_at)) })}</p>
+      <form method="post" action="/admin/staff/${u.id}/2fa-off">${csrfInput(csrf)}<button class="btn ghost">${t('Turn off their login code')}</button></form>
+    </section>` : ''}
     ${isMe ? '' : `<section class="card inv-card">
       <h2>${u.suspended_at ? t('Let this person sign in again') : t('Stop this person signing in')}</h2>
       ${u.suspended_at
@@ -88,7 +140,7 @@ const staffViews = {
   },
 
   // ---------- My account (any staff member) ----------
-  mine: ({ u, errors = [], csrf }) => `
+  mine: ({ u, errors = [], csrf, twofa = {} }) => `
     ${backButton('/admin/more', t('← More'))}
     <h1>${t('My account')}</h1>
     <section class="card inv-card">
@@ -110,7 +162,8 @@ const staffViews = {
         <button class="btn">${t('Change password')}</button>
       </form>
       <p class="muted-sm">${t('Changing it logs you out of your other devices.')}</p>
-    </section>`,
+    </section>
+    ${twoStep({ u, csrf, ...twofa })}`,
 };
 
 module.exports = { staffViews };

@@ -118,21 +118,40 @@ that opens the product on any phone. If you typed a temporary address in **More 
 clear it (or set it to `https://milo-digital.cv`).
 Want the 13 sample digital products first? `cd /opt/selling-kh && sudo -u sellingkh npm run seed`.
 
-## 8. Backups (important)
-Everything (customers, orders, the codes you typed) is in one file, `data/app.db`. Make a safe copy
-every night:
+## 8. Backups and alerts (important)
+Everything (customers, orders, the codes you typed) is in one file, `data/app.db`. **The shop backs it up by itself
+every night** at 3 AM Cambodia time (`BACKUP_HOUR`) into `/opt/selling-kh/backups`, keeping the newest 14.
+
+A copy on the same server does not help if the server is lost, so turn on the **locked copy in Telegram**: put a long
+passphrase in `.env` (and on paper), then restart:
 ```bash
-crontab -u sellingkh -e
-# add this line:
-0 3 * * * cd /opt/selling-kh && /usr/bin/npm run backup >> backups/backup.log 2>&1
+BACKUP_PASSPHRASE=four random words here
 ```
-This keeps the newest 14 copies in `/opt/selling-kh/backups`. A copy on the same server does not help if
-the server is lost, so also **download them to your computer now and then**:
+Every night the backup is locked with it (AES-256) and sent to your Telegram chat. **More → Backups** shows the last
+backup and has **Back up now**. To use one: download the `.locked` file from Telegram, then on any computer with the
+shop's folder:
 ```bash
-rsync -av root@203.0.113.10:/opt/selling-kh/backups/ ~/selling-kh-backups/
+npm run restore-backup -- app-2026-12-13-03-00-00-000.db.locked   # asks for the passphrase if it is not in .env
+sudo systemctl stop selling-kh                                   # then, on the server:
+mv /opt/selling-kh/data/app.db /opt/selling-kh/data/app.db.old    # keep the old one until you are sure
+cp app-2026-12-13-03-00-00-000.db /opt/selling-kh/data/app.db && chown sellingkh: /opt/selling-kh/data/app.db
+sudo systemctl start selling-kh
 ```
-(Your VPS provider's paid "snapshots" or "backups" option is a good extra layer.)
-The backup files contain customer data and password hashes: keep them private.
+`npm run backup` makes one at once. The backup files contain customer data and password hashes: keep them private.
+(Your VPS provider's paid "snapshots" option is a good extra layer.)
+
+### Know when the shop is down
+- The shop sends a Telegram message when it **starts again after being down** (and for how long), and when an **error**
+  happens (at most one every 15 minutes). Switch it under **More → Notifications → Shop health**.
+- A shop that is completely off cannot send anything, so also add a free **outside monitor**: create an account at
+  https://uptimerobot.com, *Add New Monitor* → type **HTTP(s)**, URL `https://milo-digital.cv/healthz`, every 5 minutes.
+  Under *Alert contacts* add your email (and Telegram, if offered). You then hear within minutes if the site cannot be
+  reached at all.
+
+### Protect the admin login
+In **More → My account → Two-step login**, every admin and staff member can add a 6-digit code from a phone app
+(Google Authenticator or Microsoft Authenticator). Do it for the Owner account first, and keep the 8 recovery codes on
+paper. If a staff member loses their phone, an Owner can turn their code off on their Staff page.
 
 ## 9. Updating the site later
 From the project folder on your computer:

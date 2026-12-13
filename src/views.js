@@ -236,6 +236,21 @@ const views = {
       <p class="muted">${t('New here?')} <a href="/register">${t('Create an account')}</a></p>
     </section>`),
 
+  // The second step of an admin login, after the password was right.
+  loginCode: ({ csrf, errors = [] }) => auth(`
+    <section class="card">
+      <h1>${t('Enter your login code')}</h1>
+      <p class="auth-sub">${t('Open your authenticator app (Google Authenticator, Microsoft Authenticator ...) and type the 6-digit code for SELLING KH.')}</p>
+      ${errorList(errors)}
+      <form method="post" action="/login/code" novalidate>
+        <input type="hidden" name="_csrf" value="${esc(csrf)}">
+        ${field('code', 'Login code', 'text', '', 'required autofocus autocomplete="one-time-code" maxlength="20" spellcheck="false" autocapitalize="off" placeholder="123456" class="code-input"')}
+        <button class="btn full">${t('Log in')}</button>
+      </form>
+      <p class="muted-sm">${t('Lost your phone? Type one of your recovery codes (like k7m2-x9qp-4hcw) instead. Each works once.')}</p>
+      <p class="muted"><a href="/login">${t('← Back to log in')}</a></p>
+    </section>`),
+
   forgot: ({ csrf, values = {}, errors = [], sent }) => auth(`
     <section class="card">
       <h1>${t('Reset password')}</h1>

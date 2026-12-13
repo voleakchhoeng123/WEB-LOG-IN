@@ -48,7 +48,7 @@ const adminViews = {
       [t('Sales & Finance'), [L('Payments', '/admin/payments', 'payments'), L('Transactions', '/admin/transactions', 'payments'),
         L('Promotions & Coupons', '/admin/promotions', 'promotions'), L('Refunds', null)]],
       [t('Operations'), [L('Delivery', '/admin/delivery', 'orders'), L('Support Tickets', null), L('Reports & Analytics', null), L('Notifications', '/admin/notifications', 'notifications')]],
-      [t('System'), [L('Staff & Permissions', '/admin/staff', 'staff'), L('Activity Logs', '/admin/activity', 'activity'), L('Sequence', '/admin/sequence', 'sequence')]],
+      [t('System'), [L('Staff & Permissions', '/admin/staff', 'staff'), L('Backups', '/admin/backups', 'staff'), L('Activity Logs', '/admin/activity', 'activity'), L('Sequence', '/admin/sequence', 'sequence')]],
     ].map(([name, links]) => [name, links.filter((l) => (l.href ? perms.includes(l.perm) : owner))]).filter(([, links]) => links.length);
     return `
     <h1>${t('More')}</h1>
@@ -237,7 +237,7 @@ ${canBalance ? `    <section class="card inv-card">
 
   // ---------- Notifications (Telegram stock alerts) ----------
   notifications: ({ configured, chatId, cfg, values, errors = [], last, alerted = [], csrf }) => {
-    const v = values || { enabled: cfg.enabled, threshold: String(cfg.threshold), orders: cfg.orders, topups: cfg.topups, restock: cfg.restock, price: cfg.price, shopUrl: cfg.shopUrl, daily: cfg.daily, dailyHour: String(cfg.dailyHour) };
+    const v = values || { enabled: cfg.enabled, threshold: String(cfg.threshold), orders: cfg.orders, topups: cfg.topups, restock: cfg.restock, price: cfg.price, shopUrl: cfg.shopUrl, daily: cfg.daily, dailyHour: String(cfg.dailyHour), health: cfg.health };
     const hourLabel = (h) => `${String(h % 12 || 12)}:00 ${h < 12 ? 'AM' : 'PM'}`;
     return `
     ${crumb('/admin/more', t('← More'))}
@@ -274,6 +274,11 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         <p class="muted-sm">${t('Messages show the order number, products and amounts, never customer details. You are also told when an unpaid order is cancelled.')}</p>
       </section>
       <section class="card inv-card">
+        <h2>${t('Shop health')}</h2>
+        <label class="check"><input type="checkbox" name="health" value="1"${v.health ? ' checked' : ''}> ${t('Tell me when the shop is back after being down, and when an error happens')}</label>
+        <p class="muted-sm">${t('A shop that is completely off cannot send messages. Once it is online, add a free outside monitor too (see DEPLOY.md).')}</p>
+      </section>
+      <section class="card inv-card">
         <h2>${t('Daily summary')}</h2>
         <label class="check"><input type="checkbox" name="daily" value="1"${v.daily ? ' checked' : ''}> ${t("Send a summary of the day's orders, sales and top-ups every evening")}</label>
         <div class="field"><label for="daily_hour">${t('Send it at (Cambodia time)')}</label>
@@ -299,6 +304,35 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         : `<p class="muted-sm">${t('No alerts have been sent yet.')}</p>`}
     </section>`;
   },
+
+  // ---------- Backups ----------
+  backups: ({ s, csrf }) => `
+    ${crumb('/admin/more', t('← More'))}
+    <h1>${t('Backups')}</h1>
+    <p class="page-sub">${t('A copy of everything (products, orders, customers, balances) is made every night, so nothing is lost if the computer breaks.')}</p>
+    ${s.error ? `<p class="callout warn">${esc(s.error)}</p>` : ''}
+    <section class="card inv-card">
+      <div class="shop-head"><h2>${t('On this computer')}</h2><span class="badge ${s.lastAt ? 'paid' : 'cancelled'}">${s.lastAt ? t('On') : t('No backup yet')}</span></div>
+      <dl class="info-grid">
+        <div><dt>${t('Last backup')}</dt><dd>${s.lastAt ? esc(when(s.lastAt)) : '—'}</dd></div>
+        <div><dt>${t('Every night at')}</dt><dd>${s.hour}:00 (${t('Cambodia time')})</dd></div>
+        <div><dt>${t('Copies kept')}</dt><dd>${t('{n} of the newest {keep}', { n: s.files, keep: s.keep })}</dd></div>
+        <div><dt>${t('Folder')}</dt><dd><code class="code-txt path-txt">${esc(s.dir)}</code></dd></div>
+      </dl>
+    </section>
+    <section class="card inv-card">
+      <div class="shop-head"><h2>${t('Locked copy in Telegram')}</h2><span class="badge ${s.offsite ? 'paid' : 'cancelled'}">${s.offsite ? t('On') : t('Off')}</span></div>
+      ${s.offsite
+        ? `<p>${t('Each backup is locked with your backup passphrase and sent to the shop\'s Telegram chat, so a copy survives even if this computer is lost.')}</p>
+           <p class="muted-sm">${s.offsiteAt ? t('Last sent {when}.', { when: esc(when(s.offsiteAt)) }) : t('Nothing sent yet.')}</p>`
+        : `<p class="muted-sm">${!s.telegramReady ? t('Set up Telegram first (Notifications), then:') : s.passphraseShort ? t('Your BACKUP_PASSPHRASE is too short: use at least 12 characters.') : t('To turn it on:')}</p>
+           <ol class="steps-list">
+             <li>${t('Choose a long passphrase (12+ characters, like four random words) and write it on paper. Without it a locked backup cannot be opened, by anyone.')}</li>
+             <li>${t('Put it in the .env file, then restart the shop:')}<pre class="code">BACKUP_PASSPHRASE=four random words here</pre></li>
+           </ol>`}
+      <p class="muted-sm">${t('To open a locked backup: download it from Telegram, then run')} <code class="code-txt">npm run restore-backup -- &lt;file&gt;</code></p>
+    </section>
+    <form method="post" action="/admin/backups/run" data-once>${csrfInput(csrf)}<button class="btn">${t('Back up now')}</button></form>`,
 
   // ---------- Promotions ----------
   promotions: ({ bonus, values, errors = [], csrf, coupons = [], couponValues = {}, couponErrors = [] }) => {

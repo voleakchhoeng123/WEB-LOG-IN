@@ -411,6 +411,21 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   default; choose the hour) one message with the day's orders placed, paid orders and sales, coupon discounts,
   cancellations, top-ups approved, new customers, what is still waiting and how many products are low. Counts and
   totals only. Sent once a day, even across restarts; **Send today's summary now** sends it on demand.
+- **Two-step login** (*More → My account*): any admin or staff member can add a 6-digit code from a phone app (Google
+  Authenticator, Microsoft Authenticator) after the password. Setting it up shows a QR code, asks for the first code and
+  your password, then shows **8 recovery codes once** (each logs you in once if the phone is lost; only their hashes are
+  stored). A code can be used only once, 5 wrong codes send you back to the password, and turning it off or making new
+  recovery codes needs your password. An Owner can turn it off for a staff member who lost their phone (Staff page).
+  Customers are never asked for a code.
+- **Backups** (*More → Backups*, Owners only): the shop copies its database every night at `BACKUP_HOUR` (default 3 AM
+  Cambodia time) into `./backups` (newest 14 kept). With `BACKUP_PASSPHRASE` (12+ characters) and Telegram set in `.env`,
+  each backup is also **locked** (AES-256, gzip) and sent to the Telegram chat, so a copy survives if the computer is
+  lost. **Back up now** on the page, or `npm run backup`. Open a locked file with `npm run restore-backup -- <file>`
+  (it writes a new `.db` file and never touches the live one). Without the passphrase a locked backup cannot be opened.
+- **Shop health** (*More → Notifications*): a Telegram message when the shop starts again after being down (a crash or
+  power cut is told apart from a normal restart, with roughly how long it was down) and when an error happens (at most
+  one every 15 minutes, with a count). Only the error text and page address are sent. For a shop that is completely
+  off, add a free outside monitor once it is online (DEPLOY.md, step 8).
 - **Activity Logs** (`/admin/activity`): read-only record of important admin changes (sign-ins, product and
   price changes, stock and items, order status and delivery, payment settings, customer suspension,
   categories), newest first, filterable.

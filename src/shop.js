@@ -30,7 +30,7 @@ const { createKhqrPay } = require('./khqrPay');
 const { createPhotos, registerPhotos, imageOf } = require('./photos');
 const { createCoupons, normCode } = require('./coupons');
 
-function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, bakong: bakongCfg = {} }) {
+function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, backups, bakong: bakongCfg = {} }) {
   const q = {
     product: db.prepare('SELECT * FROM products WHERE id = ?'),
     search: db.prepare(`SELECT * FROM products WHERE active = 1
@@ -1059,7 +1059,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, khqrStatus: khqrPay.status });
+  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: khqrPay.status });
 }
 
 module.exports = { registerShop, normalizePhone };

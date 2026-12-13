@@ -13,7 +13,7 @@ const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
 const LOW = 5;
 const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 
-function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
+function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`; // % and _ typed by the admin are just letters
@@ -230,7 +230,7 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     const after = settings.notifications();
     if (JSON.stringify(before) !== JSON.stringify(after)) {
       const on = (v) => (v ? 'on' : 'off');
-      activity.log(req.user.id, 'notify.settings', { state: `stock ${after.enabled ? `on, low at ${after.threshold}` : 'off'}; orders ${on(after.orders)}; top-ups ${on(after.topups)}; stock added ${on(after.restock)}; price ${on(after.price)}; daily summary ${after.daily ? `at ${after.dailyHour}:00` : 'off'}` });
+      activity.log(req.user.id, 'notify.settings', { state: `stock ${after.enabled ? `on, low at ${after.threshold}` : 'off'}; orders ${on(after.orders)}; top-ups ${on(after.topups)}; stock added ${on(after.restock)}; price ${on(after.price)}; daily summary ${after.daily ? `at ${after.dailyHour}:00` : 'off'}; shop health ${on(after.health)}` });
     }
     flash(req, 'success', t('Saved.'));
     notifier.scan(); // a new level may already apply to some products
@@ -292,6 +292,18 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
       flash(req, 'success', action === 'on' ? t('Coupon {code} is on.', { code: c.code }) : t('Coupon {code} is off. Customers can no longer use it.', { code: c.code }));
     }
     res.redirect('/admin/promotions#coupons');
+  });
+
+  // ---------- Backups (Owners only: a backup holds every customer's data) ----------
+  app.get('/admin/backups', requireAdmin, (req, res) =>
+    res.send(render(req, 'Backups', av.backups({ s: backups.status(), csrf: csrfToken(req) }))));
+  app.post('/admin/backups/run', requireAdmin, async (req, res) => {
+    const r = await backups.runNow('by hand');
+    if (!r.ok) flash(req, 'error', t('The backup failed: {error}', { error: r.error }));
+    else if (r.sent && !r.sent.ok) flash(req, 'error', t('Saved on this computer, but not sent to Telegram: {error}', { error: r.sent.error }));
+    else flash(req, 'success', r.sent ? t('Backup saved, and a locked copy was sent to Telegram.') : t('Backup saved on this computer.'));
+    activity.log(req.user.id, 'backup.run', {});
+    res.redirect('/admin/backups');
   });
 
   // ---------- Sequence: how order numbers and top-up references look ----------

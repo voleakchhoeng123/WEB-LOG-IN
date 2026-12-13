@@ -3,6 +3,8 @@ const bcrypt = require('bcryptjs');
 const { t } = require('./i18n');
 const { staffViews: sv } = require('./staffViews');
 const { PERMISSIONS, ALL, ROLES, ROLE_ORDER, roleKey, isOwner, permissionsOf } = require('./staff');
+const twofa = require('./twofa');
+const { qrSvg } = require('./khqr');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -146,8 +148,69 @@ function registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, to
   });
 
   // ---------- My account: every staff member ----------
-  app.get('/admin/my-account', requireAdmin, (req, res) =>
-    res.send(render(req, 'My account', sv.mine({ u: req.user, csrf: csrfToken(req) }))));
+  const minePage = (req, res, twofaState = {}, status = 200) => res.status(status).send(render(req, 'My account',
+    sv.mine({ u: one('SELECT * FROM users WHERE id = ?', req.user.id), csrf: csrfToken(req), twofa: twofaState })));
+  app.get('/admin/my-account', requireAdmin, (req, res) => minePage(req, res));
+
+  // ---------- Two-step login for your own account ----------
+  const passwordOk = async (req) => {
+    const u = one('SELECT * FROM users WHERE id = ?', req.user.id);
+    return !!u.password_hash && bcrypt.compare(String(req.body.current || ''), u.password_hash);
+  };
+  // The QR code and key for the secret waiting in this session (it is only saved once the first code is right).
+  const setupState = async (req, errors = []) => {
+    const secret = req.session.totpSetup;
+    return { setup: { svg: await qrSvg(twofa.otpauthUrl(secret, req.user.email)), key: twofa.groupSecret(secret) }, errors };
+  };
+  app.post('/admin/my-account/2fa/start', limiter(20), requireAdmin, async (req, res) => {
+    if (req.user.totp_on_at) return res.redirect('/admin/my-account#two-step');
+    req.session.totpSetup = twofa.newSecret();
+    minePage(req, res, await setupState(req));
+  });
+  app.post('/admin/my-account/2fa/confirm', limiter(20), requireAdmin, async (req, res) => {
+    if (req.user.totp_on_at || !req.session.totpSetup) return res.redirect('/admin/my-account#two-step');
+    const errors = [];
+    if (!(await passwordOk(req))) errors.push('Your current password is not correct.');
+    const step = twofa.verify(req.session.totpSetup, req.body.code);
+    if (step === null) errors.push('That code is not right. Check the time on your phone and try the newest code.');
+    if (errors.length) return minePage(req, res, await setupState(req, errors), 400);
+    const codes = twofa.newRecoveryCodes();
+    db.prepare('UPDATE users SET totp_secret = ?, totp_on_at = ?, totp_last_step = ?, totp_recovery = ? WHERE id = ?')
+      .run(req.session.totpSetup, Date.now(), step, JSON.stringify(codes.map(twofa.hashCode)), req.user.id);
+    delete req.session.totpSetup;
+    activity.log(req.user.id, 'staff.2fa_on', { email: req.user.email });
+    flash(req, 'success', t('Two-step login is on. From now on you also type the code from your phone.'));
+    minePage(req, res, { codes });
+  });
+  app.post('/admin/my-account/2fa/codes', limiter(20), requireAdmin, async (req, res) => {
+    if (!req.user.totp_on_at) return res.redirect('/admin/my-account#two-step');
+    if (!(await passwordOk(req))) return minePage(req, res, { errors: ['Your current password is not correct.'] }, 400);
+    const codes = twofa.newRecoveryCodes();
+    db.prepare('UPDATE users SET totp_recovery = ? WHERE id = ?').run(JSON.stringify(codes.map(twofa.hashCode)), req.user.id);
+    activity.log(req.user.id, 'staff.2fa_codes', { email: req.user.email });
+    flash(req, 'success', t('New recovery codes made. The old ones no longer work.'));
+    minePage(req, res, { codes });
+  });
+  app.post('/admin/my-account/2fa/off', limiter(20), requireAdmin, async (req, res) => {
+    if (!req.user.totp_on_at) return res.redirect('/admin/my-account#two-step');
+    if (!(await passwordOk(req))) return minePage(req, res, { errors: ['Your current password is not correct.'] }, 400);
+    db.prepare("UPDATE users SET totp_secret = NULL, totp_on_at = NULL, totp_last_step = 0, totp_recovery = '[]' WHERE id = ?").run(req.user.id);
+    activity.log(req.user.id, 'staff.2fa_off', { email: req.user.email });
+    flash(req, 'success', t('Two-step login is off. Only your password is asked now.'));
+    res.redirect('/admin/my-account#two-step');
+  });
+  // An Owner helps a staff member who lost their phone (and their recovery codes).
+  app.post('/admin/staff/:id/2fa-off', requireAdmin, (req, res) => {
+    const u = staffById(toId(req.params.id));
+    if (!u) return notFound(req, res);
+    if (u.id === req.user.id) return res.redirect('/admin/my-account#two-step');
+    if (u.totp_on_at) {
+      db.prepare("UPDATE users SET totp_secret = NULL, totp_on_at = NULL, totp_last_step = 0, totp_recovery = '[]' WHERE id = ?").run(u.id);
+      activity.log(req.user.id, 'staff.2fa_off', { email: u.email });
+      flash(req, 'success', t('Two-step login is off for {email}. They can sign in with their password and turn it on again.', { email: u.email }));
+    }
+    res.redirect(`/admin/staff/${u.id}`);
+  });
 
   app.post('/admin/my-account/password', limiter(10), requireAdmin, async (req, res) => {
     const u = one('SELECT * FROM users WHERE id = ?', req.user.id);
@@ -158,7 +221,7 @@ function registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, to
     if (next.length < 8) errors.push('Password must be at least 8 characters.');
     if (next.length > 72) errors.push('Password must be 72 characters or fewer.');
     if (next !== String(req.body.confirm || '')) errors.push('Passwords do not match.');
-    if (errors.length) return res.status(400).send(render(req, 'My account', sv.mine({ u: req.user, errors, csrf: csrfToken(req) })));
+    if (errors.length) return res.status(400).send(render(req, 'My account', sv.mine({ u: req.user, errors, csrf: csrfToken(req) }))); // password form errors
     const hash = await bcrypt.hash(next, bcryptRounds);
     tx(() => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, u.id);

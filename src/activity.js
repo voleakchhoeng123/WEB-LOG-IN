@@ -27,6 +27,11 @@ const ACTION_LABEL = {
   'staff.suspended': 'Suspended the staff account {email}',
   'staff.reactivated': 'Reactivated the staff account {email}',
   'staff.password': 'Changed the password of {email}',
+  'staff.2fa_on': 'Turned on two-step login for {email}',
+  'staff.2fa_off': 'Turned off two-step login for {email}',
+  'staff.2fa_codes': 'Made new recovery codes for {email}',
+  'admin.recovery_used': 'Signed in with a recovery code',
+  'backup.run': 'Made a backup by hand',
   'notify.settings': 'Changed the Telegram alerts: {state}',
   'promo.topup_bonus': 'Changed the top-up bonus: {state}',
   'coupon.created': 'Created the coupon {code}',
@@ -50,10 +55,10 @@ const GROUPS = {
   products: { label: 'Products', actions: ['product.created', 'product.edited', 'product.price', 'category.added', 'category.edited', 'category.deleted'] },
   stock: { label: 'Stock', actions: ['stock.added', 'stock.set', 'items.added', 'items.removed', 'items.expired', 'items.restored'] },
   orders: { label: 'Orders', actions: ['order.status', 'order.delivery', 'order.expired', 'order.khqr_paid', 'orders.export'] },
-  payments: { label: 'Payments', actions: ['payment.settings', 'settings.numbering', 'promo.topup_bonus', 'coupon.created', 'coupon.on', 'coupon.off', 'coupon.deleted', 'notify.settings', 'orders.expiry', 'khqr.settings'] },
+  payments: { label: 'Payments', actions: ['payment.settings', 'settings.numbering', 'backup.run', 'promo.topup_bonus', 'coupon.created', 'coupon.on', 'coupon.off', 'coupon.deleted', 'notify.settings', 'orders.expiry', 'khqr.settings'] },
   customers: { label: 'Customers', actions: ['customer.suspended', 'customer.reactivated', 'topup.approved', 'topup.rejected', 'topup.khqr_paid', 'khqr.problem', 'wallet.adjusted'] },
-  staff: { label: 'Staff', actions: ['staff.created', 'staff.updated', 'staff.suspended', 'staff.reactivated', 'staff.password'] },
-  signins: { label: 'Sign-ins', actions: ['admin.login'] },
+  staff: { label: 'Staff', actions: ['staff.created', 'staff.updated', 'staff.suspended', 'staff.reactivated', 'staff.password', 'staff.2fa_on', 'staff.2fa_off', 'staff.2fa_codes'] },
+  signins: { label: 'Sign-ins', actions: ['admin.login', 'admin.recovery_used'] },
 };
 
 function createActivity(db) {

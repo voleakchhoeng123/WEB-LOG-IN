@@ -157,21 +157,22 @@ function createSettings(db, envPayments = {}) {
     const n = parseInt(read('notify.threshold'), 10);
     return { enabled: read('notify.enabled') !== '0', threshold: Number.isInteger(n) && n >= 1 && n <= 100 ? n : 5,
       orders: read('notify.orders') !== '0', topups: read('notify.topups') !== '0', restock: read('notify.restock') !== '0', price: read('notify.price') !== '0', shopUrl: read('notify.shop_url') || '',
-      daily: read('notify.daily') !== '0', dailyHour: dailyHour(read('notify.daily_hour')) ?? 21, dailyLast: read('notify.daily_last') || '' };
+      health: read('notify.health') !== '0', daily: read('notify.daily') !== '0', dailyHour: dailyHour(read('notify.daily_hour')) ?? 21, dailyLast: read('notify.daily_last') || '' };
   }
   // The hour (Cambodia time, 0-23) the daily summary goes out, or null if it is not a valid hour.
   function dailyHour(v) { const s = String(v ?? '').trim(); return /^\d{1,2}$/.test(s) && Number(s) <= 23 ? Number(s) : null; }
   const markDailySent = (day) => put.run('notify.daily_last', day, Date.now());
   function saveNotifications(body) {
     const raw = String(body.threshold ?? '').trim();
-    if (!/^\d{1,3}$/.test(raw) || Number(raw) < 1 || Number(raw) > 100) return { errors: ['The low-stock level must be a whole number from 1 to 100.'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl: String(body.shop_url ?? '').trim(), daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
+    if (!/^\d{1,3}$/.test(raw) || Number(raw) < 1 || Number(raw) > 100) return { errors: ['The low-stock level must be a whole number from 1 to 100.'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl: String(body.shop_url ?? '').trim(), health: body.health === '1', daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
     const shopUrl = String(body.shop_url ?? '').trim().replace(/\/+$/, '');
-    if (shopUrl && (!isPublicUrl(shopUrl) || shopUrl.length > 200)) return { errors: ['The shop link must be your public web address, like https://sellingkh.com (not localhost).'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl, daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
+    if (shopUrl && (!isPublicUrl(shopUrl) || shopUrl.length > 200)) return { errors: ['The shop link must be your public web address, like https://sellingkh.com (not localhost).'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl, health: body.health === '1', daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
     const hour = body.daily_hour === undefined ? notifications().dailyHour : dailyHour(body.daily_hour);
-    if (hour === null) return { errors: ['Please choose the hour for the daily summary.'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl, daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
+    if (hour === null) return { errors: ['Please choose the hour for the daily summary.'], values: { enabled: body.enabled === '1', threshold: raw, orders: body.orders === '1', topups: body.topups === '1', restock: body.restock === '1', price: body.price === '1', shopUrl, health: body.health === '1', daily: body.daily === '1', dailyHour: String(body.daily_hour ?? '') } };
     const now = Date.now();
     put.run('notify.shop_url', shopUrl, now);
     put.run('notify.daily', body.daily === '1' ? '1' : '0', now);
+    put.run('notify.health', body.health === '1' ? '1' : '0', now);
     put.run('notify.daily_hour', String(hour), now);
     put.run('notify.enabled', body.enabled === '1' ? '1' : '0', now);
     put.run('notify.threshold', raw, now);

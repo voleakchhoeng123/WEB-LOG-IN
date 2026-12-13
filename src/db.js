@@ -289,6 +289,10 @@ function openDb(file) {
     ['products', 'photo_at', 'INTEGER'],                              // set when a photo was uploaded (it also makes the photo address change)
     ['orders', 'coupon_code', 'TEXT'],                                // the discount code used, as typed in the coupon list
     ['orders', 'discount_cents', 'INTEGER NOT NULL DEFAULT 0'],       // taken off the subtotal; total_cents is already after it
+    ['users', 'totp_secret', 'TEXT'],                                 // two-step login: the phone app's secret (admins only)
+    ['users', 'totp_on_at', 'INTEGER'],                               // when two-step login was turned on (NULL = off)
+    ['users', 'totp_last_step', 'INTEGER NOT NULL DEFAULT 0'],        // the last code used, so a code cannot be used twice
+    ['users', 'totp_recovery', "TEXT NOT NULL DEFAULT '[]'"],          // SHA-256 of the unused recovery codes (JSON list)
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);

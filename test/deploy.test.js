@@ -34,7 +34,7 @@ test('backup makes a valid, private copy and keeps only the newest ones', () => 
     db.prepare("INSERT INTO users (email, name, password_hash, created_at) VALUES ('a@b.com', 'A', 'hash', 1)").run();
     db.close();
     const run = () => execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', path.join(root, 'scripts', 'backup.js')],
-      { env: { ...process.env, DB_FILE: dbFile, BACKUP_DIR: backups, BACKUP_KEEP: '2' }, encoding: 'utf8' });
+      { env: { ...process.env, DB_FILE: dbFile, BACKUP_DIR: backups, BACKUP_KEEP: '2', BACKUP_PASSPHRASE: '', TELEGRAM_BOT_TOKEN: '' }, encoding: 'utf8' }); // never send a test backup to the real Telegram
 
     assert.match(run(), /Backup saved: .*app-.*\.db \(1 users, 0 orders\)/);
     // changes made after the first backup must appear in the next one
