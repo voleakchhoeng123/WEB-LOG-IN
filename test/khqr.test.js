@@ -27,6 +27,7 @@ before(async () => {
     req.on('end', () => {
       calls.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(body || '{}') });
       res.setHeader('content-type', 'application/json');
+      if (/sendMessage$/.test(req.url)) return res.end(JSON.stringify({ ok: true, result: {} })); // the fake Telegram
       if (answer === 'unauthorized') { res.statusCode = 401; return res.end(JSON.stringify({ responseCode: 1, responseMessage: `bad token ${TOKEN}` })); }
       const tx = paidMd5.get(JSON.parse(body || '{}').md5);
       res.end(JSON.stringify(tx ? { responseCode: 0, responseMessage: 'Success', data: tx } : { responseCode: 1, responseMessage: 'Transaction could not be found', data: null }));
@@ -46,7 +47,7 @@ after(() => { notifier.stop(); server.close(); fake.close(); });
 beforeEach(async () => {
   await notifier.idle();
   calls.length = 0; paidMd5.clear(); answer = 'ok';
-  db.exec(`DELETE FROM notices; DELETE FROM telegram_queue; DELETE FROM activity_log; DELETE FROM stock_items; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products;
+  db.exec(`DELETE FROM stock_alerts; DELETE FROM notices; DELETE FROM telegram_queue; DELETE FROM wallet_log; DELETE FROM topup_requests; DELETE FROM activity_log; DELETE FROM stock_items; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products;
     DELETE FROM sessions; DELETE FROM users WHERE is_admin = 0; DELETE FROM settings WHERE key LIKE 'khqr.%';`);
   for (const [k, v] of [['khqr.enabled', '1'], ['khqr.account', ACCOUNT], ['khqr.name', 'SELLING KH'], ['khqr.city', 'Phnom Penh']]) {
     db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)').run(k, v);
@@ -81,7 +82,8 @@ async function buyKhqr(b) {
   return Number(r.location.split('/')[2]);
 }
 const order = (id) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
-const pay = (o, extra = {}) => paidMd5.set(o.khqr_md5, { hash: 'abc123', fromAccountId: 'dara@wing', toAccountId: ACCOUNT, currency: 'USD', amount: o.total_cents / 100, ...extra });
+const telegramTexts = () => calls.filter((c) => /sendMessage$/.test(c.path)).map((c) => c.body.text);
+const pay = (o, extra = {}) => paidMd5.set(o.khqr_md5, { hash: 'abc123', fromAccountId: 'dara@wing', toAccountId: ACCOUNT, currency: 'USD', amount: (o.total_cents ?? o.amount_cents) / 100, ...extra }); // an order or a top-up
 
 // ---------------------------------------------------------------- the QR text
 test('the CRC is CRC-16/CCITT-FALSE', () => {
@@ -147,15 +149,76 @@ test('the background check pays waiting orders; asks at most every few seconds',
   await b.req(`/orders/${id2}/payment-status`); assert.equal(calls.length, n);                        // asked a moment ago
 });
 
-test('a payment of the wrong amount, currency or account is not accepted automatically', async () => {
+test('a payment of the wrong amount, currency or account is not accepted, but flagged and reported once', async () => {
   const b = await buyer();
-  for (const extra of [{ amount: 5.49 }, { currency: 'KHR' }, { toAccountId: 'someone@else' }]) {
+  for (const [extra, why] of [[{ amount: 5.49 }, /5\.49 USD, but \$5\.50 was due/], [{ currency: 'KHR' }, /KHR/], [{ toAccountId: 'someone@else' }, /paid to someone@else/]]) {
     const id = await buyKhqr(b);
     pay(order(id), extra);
     db.prepare('UPDATE orders SET khqr_checked_at = NULL WHERE id = ?').run(id);
     await checkKhqr();
     assert.equal(order(id).status, 'pending', JSON.stringify(extra));
+    assert.match(order(id).khqr_problem, why);
+    await notifier.idle(); await notifier.scan();
+    assert.ok(telegramTexts().some((x) => x.includes('Check the KHQR payment for order') && why.test(x)));
+    const n = calls.length; await checkKhqr(); assert.equal(calls.length, n, 'a flagged order is not asked about again');
+    assert.match((await b.req(`/orders/${id}`)).html, /needs a quick check by the shop/);
   }
+  const a = browser(); await a.submit('/login', null, { email: 'boss@shop.com', password: pw });
+  assert.match((await a.req(`/orders/${db.prepare('SELECT MAX(id) AS id FROM orders').get().id}`)).html, /This KHQR payment needs checking/);
+});
+
+// ---------------------------------------------------------------- top-ups
+const topupKhqr = async (b, amount = '10') => {
+  const r = await b.submit('/wallet', '/wallet/topup', { amount, method: 'khqr', reference: '' });
+  assert.match(r.location || '', /^\/wallet#pay-\d+$/);
+  return Number(r.location.split('-')[1]);
+};
+const topup = (id) => db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(id);
+const balance = () => db.prepare("SELECT balance_cents FROM users WHERE email = 'buyer@gmail.com'").get().balance_cents;
+
+test('a KHQR top-up shows a QR for the amount and is credited by itself once paid, bonus included', async () => {
+  const b = await buyer();
+  const page0 = (await b.req('/wallet')).html;
+  assert.match(page0, /<option value="khqr"/); assert.match(page0, /Fastest: choose Bakong KHQR/);
+  const id = await topupKhqr(b);
+  const r = topup(id);
+  assert.equal(parse(r.khqr)['54'], '10.00'); assert.deepEqual(parse(parse(r.khqr)['62']), { '01': r.reference });
+  const page = (await b.req('/wallet')).html;
+  assert.match(page, /<svg[^>]*viewBox/); assert.match(page, new RegExp(`data-pay-poll="/wallet/requests/${id}/payment-status"`));
+  await notifier.idle(); await notifier.scan();
+  assert.ok(!telegramTexts().some((x) => /Top-up request/.test(x)), 'nothing to approve: no "check and approve" message');
+  pay(r);
+  db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(id);
+  assert.equal(JSON.parse((await b.req(`/wallet/requests/${id}/payment-status`)).html).status, 'approved');
+  assert.equal(balance(), 1050); // $10 + 5% bonus
+  assert.equal(topup(id).bakong_hash, 'abc123');
+  await notifier.idle(); await notifier.scan();
+  assert.ok(telegramTexts().some((x) => /Top-up #\d+<\/b> \(\$10\.00\) was paid by KHQR/.test(x)));
+  assert.match((await b.req('/account')).html, /\$10\.50 was added to your balance/);
+  db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(id);
+  await checkKhqr(); assert.equal(balance(), 1050, 'never credited twice');
+});
+
+test('a top-up paid with the wrong amount is flagged for the shop, not credited', async () => {
+  const b = await buyer(); const id = await topupKhqr(b, '20');
+  pay(topup(id), { amount: 2 });
+  db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(id);
+  await checkKhqr();
+  assert.equal(topup(id).status, 'pending'); assert.equal(balance(), 0); assert.match(topup(id).khqr_problem, /2 USD, but \$20\.00 was due/);
+  assert.match((await b.req('/wallet')).html, /needs a quick check by the shop/);
+  const a = browser(); await a.submit('/login', null, { email: 'boss@shop.com', password: pw });
+  assert.match((await a.req('/admin/payments')).html, /⚠️ Bakong shows 2 USD/);
+  await notifier.idle(); await notifier.scan();
+  assert.ok(telegramTexts().some((x) => /Check the KHQR payment for top-up #\d+/.test(x)));
+});
+
+test('a top-up QR nobody paid is closed an hour after it ran out, so it stops counting as waiting', async () => {
+  const b = await buyer(); const id = await topupKhqr(b);
+  db.prepare('UPDATE topup_requests SET khqr_expires = ? WHERE id = ?').run(Date.now() - 61 * 60 * 1000, id);
+  await checkKhqr();
+  assert.equal(topup(id).status, 'cancelled');
+  assert.equal(JSON.parse((await b.req(`/wallet/requests/${id}/payment-status`)).html).status, 'cancelled');
+  assert.equal((await browser().req(`/wallet/requests/${id}/payment-status`)).status, 302);
 });
 
 test('an expired QR is replaced by a new one; a refused token is never shown', async () => {
@@ -169,6 +232,16 @@ test('an expired QR is replaced by a new one; a refused token is never shown', a
   db.prepare('UPDATE orders SET khqr_checked_at = NULL WHERE id = ?').run(id);
   const r = await b.req(`/orders/${id}/payment-status`);
   assert.equal(JSON.parse(r.html).status, 'pending'); assert.doesNotMatch(r.html, /SECRET/);
+  // the shop is told once, on Telegram and on the Payments page; the token never appears
+  await notifier.idle(); await notifier.scan();
+  const tg = telegramTexts().filter((x) => /Bakong refused the KHQR token/.test(x));
+  assert.equal(tg.length, 1); assert.doesNotMatch(tg[0], /SECRET-token/);
+  const a = browser(); await a.submit('/login', null, { email: 'boss@shop.com', password: pw });
+  const pay = (await a.req('/admin/payments')).html;
+  assert.match(pay, /Token refused/); assert.doesNotMatch(pay, /SECRET-token/);
+  answer = 'ok'; db.prepare('UPDATE orders SET khqr_checked_at = NULL WHERE id = ?').run(id);
+  await b.req(`/orders/${id}/payment-status`);                       // a good answer clears it
+  assert.match((await a.req('/admin/payments')).html, /Confirmed automatically/);
   assert.equal((await browser().req(`/orders/${id}/payment-status`)).status, 302); // not signed in
 });
 

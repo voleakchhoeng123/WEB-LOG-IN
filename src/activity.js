@@ -17,6 +17,8 @@ const ACTION_LABEL = {
   'order.delivery': 'Saved the delivery details of order {no}',
   'order.khqr_paid': 'Order {no} was paid by KHQR (confirmed by Bakong)',
   'khqr.settings': 'Changed the KHQR settings: {state}',
+  'topup.khqr_paid': 'A top-up of {amount} for {email} was paid by KHQR (confirmed by Bakong)',
+  'khqr.problem': 'A KHQR payment for {what} needs checking: {why}',
   'order.expired': 'Order {no} was cancelled automatically (not paid in time)',
   'orders.expiry': 'Changed the time limit for unpaid orders: {state}',
   'payment.settings': 'Changed the payment settings: {methods}',
@@ -44,7 +46,7 @@ const GROUPS = {
   stock: { label: 'Stock', actions: ['stock.added', 'stock.set', 'items.added', 'items.removed', 'items.expired', 'items.restored'] },
   orders: { label: 'Orders', actions: ['order.status', 'order.delivery', 'order.expired', 'order.khqr_paid'] },
   payments: { label: 'Payments', actions: ['payment.settings', 'settings.numbering', 'promo.topup_bonus', 'notify.settings', 'orders.expiry', 'khqr.settings'] },
-  customers: { label: 'Customers', actions: ['customer.suspended', 'customer.reactivated', 'topup.approved', 'topup.rejected', 'wallet.adjusted'] },
+  customers: { label: 'Customers', actions: ['customer.suspended', 'customer.reactivated', 'topup.approved', 'topup.rejected', 'topup.khqr_paid', 'khqr.problem', 'wallet.adjusted'] },
   staff: { label: 'Staff', actions: ['staff.created', 'staff.updated', 'staff.suspended', 'staff.reactivated', 'staff.password'] },
   signins: { label: 'Sign-ins', actions: ['admin.login'] },
 };

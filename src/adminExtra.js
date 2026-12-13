@@ -13,7 +13,7 @@ const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
 const LOW = 5;
 const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 
-function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, khqrAuto = false }) {
+function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`; // % and _ typed by the admin are just letters
@@ -179,13 +179,13 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
   const pendingTopups = () => wallet.pending().map((r) => ({ ...r, proof: proofs.ofTopup(r.id) }));
 
   app.get('/admin/payments', requireAdmin, (req, res) =>
-    res.send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), auto: khqrAuto } }))));
+    res.send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), ...khqrStatus() } }))));
 
   app.post('/admin/payments/khqr', requireAdmin, (req, res) => {
     const result = settings.saveKhqr(req.body);
     if (result.errors) {
       return res.status(400).send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req),
-        topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...result.values, auto: khqrAuto }, khqrErrors: result.errors.map((e) => t(e)) })));
+        topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...result.values, ...khqrStatus() }, khqrErrors: result.errors.map((e) => t(e)) })));
     }
     if (result.changed) activity.log(req.user.id, 'khqr.settings', { state: result.khqr.enabled ? `on, ${result.khqr.accountId}` : 'off' });
     flash(req, 'success', t('Saved.'));
@@ -196,7 +196,7 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     const result = settings.saveOrderExpiry(req.body);
     if (result.errors) {
       return res.status(400).send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req),
-        topups: pendingTopups(), khqr: { ...settings.khqr(), auto: khqrAuto }, expiry: result.values, expiryErrors: result.errors.map((e) => t(e)) })));
+        topups: pendingTopups(), khqr: { ...settings.khqr(), ...khqrStatus() }, expiry: result.values, expiryErrors: result.errors.map((e) => t(e)) })));
     }
     if (result.changed) activity.log(req.user.id, 'orders.expiry', { state: result.expiry.enabled ? `on, ${result.expiry.hours} h` : 'off' });
     flash(req, 'success', t('Saved.'));
@@ -208,7 +208,7 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     if (result.errors) {
       const errors = result.errors.map((e) => t(e.key, e.method ? { method: t(PAYMENT_LABEL[e.method]) } : undefined));
       return res.status(400).send(render(req, 'Payments', av.payments({
-        cfg: settings.payments(), values: result.values, errors, monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), auto: khqrAuto } })));
+        cfg: settings.payments(), values: result.values, errors, monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), ...khqrStatus() } })));
     }
     if (result.changed.length) activity.log(req.user.id, 'payment.settings', { methods: result.changed });
     flash(req, 'success', t('Payment settings saved.'));

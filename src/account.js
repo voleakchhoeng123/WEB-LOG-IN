@@ -8,10 +8,11 @@ const { accountViews: av } = require('./accountViews');
 const { MIN_TOPUP, MAX_TOPUP, MAX_BALANCE, MAX_WAITING } = require('./wallet');
 const { SALES } = require('./dashboard');
 const { sniff } = require('./proofs');
+const { qrSvg } = require('./khqr');
 
 const text = (v) => String(v ?? '').trim();
 
-function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, bcryptRounds = 12 }) {
+function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, bcryptRounds = 12 }) {
   const me = (req) => db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id); // fresh copy (balance changes)
   const valuesOf = (u) => ({ name: u.name, phone: u.phone || '', contact: u.contact || '', province: u.province || '', address: u.address || '' });
   const stats = (id) => db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status IN ${SALES} THEN total_cents ELSE 0 END), 0) AS spent,
@@ -67,7 +68,8 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
   // Methods a customer can send money with: the online ones the shop has switched on (cash makes no sense here).
   const topupMethods = () => {
     const cfg = settings.payments();
-    const online = PAYMENT_ORDER.filter((m) => m !== 'cod' && cfg[m].enabled).map((m) => ({ method: m, account: cfg[m].account }));
+    const online = [...(settings.khqr().enabled ? [{ method: 'khqr', account: '' }] : []), // KHQR first: credited by itself
+      ...PAYMENT_ORDER.filter((m) => m !== 'cod' && cfg[m].enabled).map((m) => ({ method: m, account: cfg[m].account }))];
     // No account set up yet: the customer still asks for a top-up, and the shop messages them the payment details.
     return online.length ? online : [{ method: 'manual', account: '' }];
   };
@@ -77,27 +79,34 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
   const PRESETS = [500, 1000, 2000, 5000];
   const RECOMMENDED = 1000;
 
-  const walletPage = (req, res, extra = {}, status = 200) => {
+  const walletPage = async (req, res, extra = {}, status = 200) => {
     const u = me(req);
     notices.markTopupsRead(u.id);
+    // Waiting KHQR top-ups get their QR code (a fresh one if the last ran out), and Bakong is asked once.
+    const qrs = {};
+    for (const r of wallet.requestsOf(u.id).filter((x) => x.status === 'pending' && x.method === 'khqr' && !x.khqr_problem)) {
+      const now = await khqrPay.check('topup', khqrPay.ensure('topup', khqrPay.one('topup', r.id)));
+      if (now.status === 'pending' && now.khqr) qrs[r.id] = { svg: await qrSvg(now.khqr), expires: now.khqr_expires, auto: khqrPay.auto };
+    }
     const accounts = topupMethods();
     const manualOnly = accounts.length === 1 && accounts[0].method === 'manual';
     const values = { ...(manualOnly ? { reference: u.contact || u.phone || '' } : {}), ...(extra.values || {}) };
     res.status(status).send(render(req, 'Account balance', av.wallet({
-      u, methods: accounts.map((a) => a.method), accounts, manualOnly, requests: wallet.requestsOf(u.id).map((r) => ({ ...r, proof: proofs.ofTopup(r.id) })), ledger: wallet.history(u.id),
+      u, methods: accounts.map((a) => a.method), accounts, manualOnly, requests: wallet.requestsOf(u.id).map((r) => ({ ...r, proof: proofs.ofTopup(r.id), qr: qrs[r.id] || null })), ledger: wallet.history(u.id),
       csrf: csrfToken(req), rate, waiting: wallet.waitingCount(u.id), limits, presets: PRESETS, recommended: RECOMMENDED, refCode: wallet.newReference(), bonus: settings.topupBonus(), ...extra, values })));
   };
 
   // /wallet?amount=8.00&for=cart comes from checkout ("Not enough · Top up"): the amount is filled in for the customer.
-  app.get('/wallet', requireUser, notAdmin, (req, res) => {
+  app.get('/wallet', requireUser, notAdmin, async (req, res) => {
     const cents = parseUsd(text(req.query.amount));
     const ok = cents !== null && cents >= MIN_TOPUP && cents <= MAX_TOPUP;
-    walletPage(req, res, ok ? { values: { amount: (cents / 100).toFixed(2) }, forCart: req.query.for === 'cart', suggested: cents } : {});
+    await walletPage(req, res, ok ? { values: { amount: (cents / 100).toFixed(2) }, forCart: req.query.for === 'cart', suggested: cents } : {});
   });
 
-  app.post('/wallet/topup', limiter(20), requireUser, notAdmin, (req, res) => {
+  app.post('/wallet/topup', limiter(20), requireUser, notAdmin, async (req, res) => {
     const v = { amount: text(req.body.amount), method: text(req.body.method), reference: text(req.body.reference) };
     const methods = topupMethods().map((a) => a.method);
+    if (v.method === 'khqr') v.reference = wallet.newReference(); // the QR carries its own reference
     if (!v.reference && v.method !== 'manual') v.reference = wallet.newReference(); // the customer did not type one (or has no script): make one
     const cents = parseUsd(v.amount);
     const errors = [];
@@ -111,12 +120,26 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     if (!errors.length && wallet.balance(req.user.id) + cents + wallet.bonusFor(cents, bonusBp) > MAX_BALANCE) errors.push(t('That would take your balance over {max}.', { max: usd(MAX_BALANCE) }));
     if (!errors.length && wallet.waitingCount(req.user.id) >= MAX_WAITING) errors.push(t('You already have {n} top-up requests waiting. Please wait for the shop to confirm them.', { n: MAX_WAITING }));
     if (req.file && !sniff(req.file.buffer)) errors.push('Please choose a picture (JPG, PNG or WebP).');
-    if (errors.length) return walletPage(req, res, { values: v, errors }, 400);
+    if (errors.length) return await walletPage(req, res, { values: v, errors }, 400);
     const requestId = wallet.addRequest(req.user.id, cents, v.method, v.reference, bonusBp);
     if (req.file) proofs.save({ userId: req.user.id, topupId: requestId, file: req.file }); // the screenshot is optional
+    if (v.method === 'khqr') { // the customer scans the QR now; the shop hears about it once Bakong confirms the payment
+      khqrPay.ensure('topup', khqrPay.one('topup', requestId));
+      flash(req, 'success', t('Scan the QR code below with your bank app. Your balance is updated as soon as you pay.'));
+      return res.redirect(`/wallet#pay-${requestId}`);
+    }
     notifier.queue('topup', requestId);
     flash(req, 'success', t('Thank you! Your top-up request was sent. Your balance is updated once the shop confirms the payment.'));
     res.redirect('/wallet');
+  });
+
+  // The balance page asks this every few seconds while a KHQR code is on screen.
+  app.get('/wallet/requests/:id/payment-status', requireUser, notAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    let r = Number.isSafeInteger(id) && id > 0 && khqrPay.one('topup', id);
+    if (!r || r.user_id !== req.user.id) return res.status(404).json({ error: 'not found' });
+    r = await khqrPay.check('topup', r);
+    res.set('Cache-Control', 'no-store').json({ status: r.status, expired: r.status === 'pending' && !!r.khqr_expires && r.khqr_expires <= Date.now() });
   });
 
   // A request that is still waiting can be withdrawn by its owner (for example after a typo).

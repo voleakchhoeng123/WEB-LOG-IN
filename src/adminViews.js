@@ -355,7 +355,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         <thead><tr><th>${t('Date')}</th><th>${t('Customer')}</th><th>${t('Amount')}</th><th>${t('Method')}</th><th>${t('Reference')}</th><th></th></tr></thead>
         <tbody>${topups.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td>
           <td><a href="/admin/customers/${r.user_id}">${esc(r.name)}</a><div class="muted-sm">${esc(r.email)}</div></td>
-          <td><strong>${usd(r.amount_cents)}</strong>${bonusOf(r) > 0 ? `<div class="muted-sm">${t('+{amount} bonus', { amount: usd(bonusOf(r)) })}</div>` : ''}</td><td>${esc(payText(r.method))}</td><td>${esc(r.reference)}${r.proof ? `<div class="muted-sm">📎 <a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Screenshot')}</a></div>` : ''}</td>
+          <td><strong>${usd(r.amount_cents)}</strong>${bonusOf(r) > 0 ? `<div class="muted-sm">${t('+{amount} bonus', { amount: usd(bonusOf(r)) })}</div>` : ''}</td><td>${esc(payText(r.method))}${r.khqr_problem ? `<div class="muted-sm warn-text">⚠️ ${esc(r.khqr_problem)}</div>` : r.method === 'khqr' ? `<div class="muted-sm">${t('Waiting for the QR to be paid')}</div>` : ''}</td><td>${esc(r.reference)}${r.proof ? `<div class="muted-sm">📎 <a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Screenshot')}</a></div>` : ''}</td>
           <td><div class="topup-actions">
             <form method="post" action="/admin/topups/${r.id}/approve" class="inline">${csrfInput(csrf)}<button class="btn small">${t('Approve')}</button></form>
             <form method="post" action="/admin/topups/${r.id}/reject" class="inline reject-form">${csrfInput(csrf)}
@@ -365,7 +365,8 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
     </section>
     <section class="card inv-card" id="khqr">
       <div class="shop-head"><h2>${t('Bakong KHQR')}</h2>
-        <span class="badge ${khqr.auto ? 'paid' : 'pending'}">${khqr.auto ? t('Confirmed automatically') : t('Checked by hand')}</span></div>
+        <span class="badge ${khqr.tokenError ? 'cancelled' : khqr.auto ? 'paid' : 'pending'}">${khqr.tokenError ? t('Token refused') : khqr.auto ? t('Confirmed automatically') : t('Checked by hand')}</span></div>
+      ${khqr.tokenError ? `<p class="callout warn">${esc(t('Bakong refused the token ({error}), so payments are not confirmed automatically. Get a new token at api-bakong.nbc.gov.kh, put it in .env as BAKONG_TOKEN and restart the shop.', { error: khqr.tokenError.error }))}</p>` : ''}
       <p class="muted-sm">${t('Customers scan one QR code with any bank app (ABA, ACLEDA, Wing and others). The amount and order number are filled in for them.')}</p>
       ${errorList(khqrErrors)}
       <form method="post" action="/admin/payments/khqr" novalidate>

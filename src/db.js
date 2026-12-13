@@ -249,9 +249,22 @@ function openDb(file) {
     ['orders', 'khqr_md5', 'TEXT'],                                   // how Bakong finds the payment
     ['orders', 'khqr_expires', 'INTEGER'],
     ['orders', 'khqr_checked_at', 'INTEGER'],
-    ['orders', 'bakong_hash', 'TEXT'],                                // the Bakong transaction that paid it                      // set when an unpaid order was cancelled by the clock
+    ['orders', 'bakong_hash', 'TEXT'],                                // the Bakong transaction that paid it
+    ['orders', 'khqr_problem', 'TEXT'],                               // a KHQR payment that did not add up: the shop checks it
+    ['topup_requests', 'khqr', 'TEXT'],
+    ['topup_requests', 'khqr_md5', 'TEXT'],
+    ['topup_requests', 'khqr_expires', 'INTEGER'],
+    ['topup_requests', 'khqr_checked_at', 'INTEGER'],
+    ['topup_requests', 'bakong_hash', 'TEXT'],
+    ['topup_requests', 'khqr_problem', 'TEXT'],                      // set when an unpaid order was cancelled by the clock
     ['topup_requests', 'bonus_bp', 'INTEGER NOT NULL DEFAULT 0'],     // lifetime top-up bonus promised when the request was made (500 = 5%)
     ['topup_requests', 'bonus_cents', 'INTEGER NOT NULL DEFAULT 0'],  // the bonus actually credited when it was approved
+    ['topup_requests', 'khqr', 'TEXT'],
+    ['topup_requests', 'khqr_md5', 'TEXT'],
+    ['topup_requests', 'khqr_expires', 'INTEGER'],
+    ['topup_requests', 'khqr_checked_at', 'INTEGER'],
+    ['topup_requests', 'bakong_hash', 'TEXT'],
+    ['topup_requests', 'khqr_problem', 'TEXT'],
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);

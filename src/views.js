@@ -3,6 +3,9 @@
 const { t, getLang } = require('./i18n');
 
 const BRAND = 'SELLING KH';
+const { usd: usdText } = require('./money');
+const whenText = (ms) => new Date(ms).toLocaleString(getLang() === 'km' ? 'km-KH-u-nu-latn' : 'en-GB',
+  { timeZone: 'Asia/Phnom_Penh', dateStyle: 'medium', timeStyle: 'short' });
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -134,6 +137,17 @@ const proofForm = (action, csrf, id, again) => `
 const proofShot = (proof, mine) => (proof ? `
   <figure class="proof"><a href="/proofs/${proof.id}" target="_blank" rel="noopener"><img src="/proofs/${proof.id}" alt="${esc(t('Payment screenshot'))}"></a>
     <figcaption class="muted-sm">${mine ? t('We got your screenshot. The shop will check it.') : t('Payment screenshot from the customer')}</figcaption></figure>` : '');
+
+// A KHQR code to scan. While `poll` is set, public/app.js asks it every few seconds and reloads once paid.
+const qrBox = ({ cents, svg, expires, auto, poll, scanText }) => `
+  <div class="khqr"${poll && auto ? ` data-pay-poll="${esc(poll)}"` : ''}>
+    <div class="khqr-card"><div class="khqr-head">KHQR</div>
+      <div class="khqr-amount">${usdText(cents)}</div>
+      <div class="khqr-code" role="img" aria-label="${esc(t('QR code to pay {amount}', { amount: usdText(cents) }))}">${svg}</div></div>
+    <p>${scanText}</p>
+    <p class="muted-sm">${t('This code works until {when}. After that, open this page again for a new one.', { when: esc(whenText(expires)) })}</p>
+    ${auto && poll ? `<p class="khqr-wait" data-pay-wait><span class="spin" aria-hidden="true"></span>${t('Waiting for your payment. This page updates by itself.')}</p>` : ''}
+  </div>`;
 
 // Two-column auth layout: brand panel on the left, form card on the right.
 const auth = (card) => `
@@ -269,4 +283,4 @@ function errorList(errors) {
   return `<div class="flash error" role="alert">${icon('error')}<ul>${errors.map((e) => `<li>${esc(t(e))}</li>`).join('')}</ul></div>`;
 }
 
-module.exports = { layout, views, esc, field, errorList, safeNext, ICONS, backButton, fileField, proofForm, proofShot };
+module.exports = { layout, views, esc, field, errorList, safeNext, ICONS, backButton, fileField, proofForm, proofShot, qrBox };

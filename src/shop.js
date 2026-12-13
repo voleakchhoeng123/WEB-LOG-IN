@@ -25,7 +25,8 @@ const text = (v) => String(v ?? '').trim();
 
 const { normalizePhone } = require('./phone');
 const { createProofs, registerProofs } = require('./proofs');
-const { buildKhqr, md5, qrSvg, createBakong } = require('./khqr');
+const { qrSvg } = require('./khqr');
+const { createKhqrPay } = require('./khqrPay');
 
 function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, bakong: bakongCfg = {} }) {
   const q = {
@@ -104,7 +105,6 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   const activity = createActivity(db);
   const wallet = createWallet(db);
   const proofs = createProofs(db);
-  const bakong = createBakong({ ...bakongCfg, log: (m) => console.error(m) });
   // Read on every request, so a change on the Payments page applies straight away.
   const methods = () => PAYMENT_ORDER.filter((m) => settings.payments()[m].enabled);
   // Digital orders have nothing to ship, so no address or delivery fee, and cash on delivery makes no sense.
@@ -146,55 +146,12 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     if (n) notifier.scan();
     return n;
   }
-  // ---------- Bakong KHQR ----------
-  // Gives a waiting KHQR order a QR code, or a fresh one when the last has run out. Returns the order as it is now.
-  function ensureQr(o, now = Date.now()) {
-    const cfg = settings.khqr();
-    if (o.payment_method !== 'khqr' || o.status !== 'pending' || !cfg.accountId) return o;
-    if (o.khqr && o.khqr_expires > now + 30 * 1000) return o; // still good for at least half a minute
-    const text = buildKhqr({ accountId: cfg.accountId, name: cfg.name, city: cfg.city, cents: o.total_cents, bill: orderNo(o.id), now });
-    // The old QR may have been paid in its last seconds: it stays checkable through Bakong by its md5 until replaced.
-    db.prepare('UPDATE orders SET khqr = ?, khqr_md5 = ?, khqr_expires = ?, khqr_checked_at = NULL WHERE id = ?').run(text, md5(text), now + 15 * 60 * 1000, o.id);
-    return q.order.get(o.id);
-  }
-  // Marks a KHQR order paid once Bakong shows the payment went to our account, for the full amount, in dollars.
-  function confirmKhqr(o, tx) {
-    const cfg = settings.khqr();
-    const amount = Math.round(Number(tx.amount) * 100);
-    if (tx.toAccountId && tx.toAccountId !== cfg.accountId) { console.error(`KHQR order ${o.id}: paid to ${tx.toAccountId}, not ${cfg.accountId}. Check it by hand.`); return false; }
-    if (String(tx.currency || 'USD').toUpperCase() !== 'USD' || amount !== o.total_cents) { console.error(`KHQR order ${o.id}: Bakong shows ${tx.amount} ${tx.currency}, the order is ${o.total_cents / 100} USD. Check it by hand.`); return false; }
-    const changed = tx_(() => {
-      const r = db.prepare("UPDATE orders SET status = 'paid', bakong_hash = ? WHERE id = ? AND status = 'pending'").run(String(tx.hash || '').slice(0, 100) || null, o.id);
-      if (r.changes !== 1) return false;
-      q.setPaidAt.run(Date.now(), null, o.id);
-      activity.log(null, 'order.khqr_paid', { id: o.id });
-      return true;
-    });
-    if (!changed) return false;
-    notices.add(o.user_id, o.delivery_info || q.itemsOfOrder.all(o.id).length ? 'order.ready' : 'order.paid', o.id);
-    notifier.queue('paid', o.id);
-    notifier.scan();
-    return true;
-  }
-  const tx_ = (fn) => tx(fn);
-  // Asks Bakong about one order, at most every 5 seconds. Returns the order as it is now.
-  async function checkOne(o, { minGap = 5000 } = {}) {
-    if (!bakong.configured || o.payment_method !== 'khqr' || o.status !== 'pending' || !o.khqr_md5) return o;
-    if (o.khqr_checked_at && Date.now() - o.khqr_checked_at < minGap) return o;
-    db.prepare('UPDATE orders SET khqr_checked_at = ? WHERE id = ?').run(Date.now(), o.id);
-    const r = await bakong.check(o.khqr_md5);
-    if (r.paid) confirmKhqr(o, r.tx);
-    return q.order.get(o.id);
-  }
-  // Every waiting KHQR order whose QR is still payable (or ran out in the last 10 minutes). Run by server.js.
-  async function checkKhqr() {
-    if (!bakong.configured) return 0;
-    const due = db.prepare(`SELECT * FROM orders WHERE status = 'pending' AND payment_method = 'khqr' AND khqr_md5 IS NOT NULL
-      AND khqr_expires > ? ORDER BY id LIMIT 50`).all(Date.now() - 10 * 60 * 1000);
-    let paid = 0;
-    for (const o of due) if ((await checkOne(o, { minGap: 15000 })).status !== 'pending') paid += 1;
-    return paid;
-  }
+  // ---------- Bakong KHQR (orders here, top-ups in account.js) ----------
+  const khqrPay = createKhqrPay({ db, settings, bakongCfg, notifier, notices, activity, tx, wallet,
+    readyOf: (o) => !!o.delivery_info || q.itemsOfOrder.all(o.id).length > 0 });
+  const ensureQr = (o) => khqrPay.ensure('order', o);
+  const checkOne = (o) => khqrPay.check('order', o);
+  const checkKhqr = () => khqrPay.checkAll();
   app.locals.checkKhqr = checkKhqr;
 
   app.locals.expireUnpaid = expireUnpaid; // also run once a minute by server.js
@@ -520,7 +477,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     let qr = null;
     if (o.payment_method === 'khqr' && o.status === 'pending') {
       if (owner) o = await checkOne(ensureQr(o));
-      if (o.status === 'pending' && o.khqr) qr = { svg: await qrSvg(o.khqr), expires: o.khqr_expires, auto: bakong.configured };
+      if (o.status === 'pending' && o.khqr) qr = { svg: await qrSvg(o.khqr), expires: o.khqr_expires, auto: khqrPay.auto };
     }
     res.send(render(req, t('Order {no}', { no: orderNo(o.id) }), sv.order({
       o, items: q.items.all(o.id), delivered: q.itemsOfOrder.all(o.id), csrf: csrfToken(req), payInfo: payInfo(o),
@@ -1023,9 +980,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   // The rest of the admin menu: Inventory, Customers, Payments, Transactions, Delivery, Activity and More.
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
-  registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs });
+  registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, khqrAuto: bakong.configured });
+  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, khqrStatus: khqrPay.status });
 }
 
 module.exports = { registerShop, normalizePhone };

@@ -86,7 +86,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
   const lineOf = (p) => (p.stock <= 0 ? `• <b>${html(nameOf(p))}</b>: OUT OF STOCK` : `• <b>${html(nameOf(p))}</b>: only ${p.stock} left`);
 
   // ---------- new orders and top-up requests ----------
-  const wanted = (kind, cfg) => (kind.startsWith('topup') ? cfg.topups : kind === 'restock' ? cfg.restock : kind === 'price' ? cfg.price : cfg.orders);
+  const wanted = (kind, cfg) => (kind === 'bakongtoken' ? true : kind.startsWith('topup') ? cfg.topups : kind === 'restock' ? cfg.restock : kind === 'price' ? cfg.price : cfg.orders);
   function queue(kind, refId, detail = {}) {
     if (!configured || !wanted(kind, settings.notifications())) return;
     db.prepare('INSERT INTO telegram_queue (kind, ref_id, detail, created_at) VALUES (?, ?, ?, ?)').run(kind, Number(refId), JSON.stringify(detail), Date.now());
@@ -109,11 +109,23 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       return { single: true, markup, text: card('📦', 'STOCK UPDATED', [['Product', nameOf(p)], ['Added', `+${Number(d.n) || 0}`],
         ['Previous Stock', String(d.old ?? '')], ['New Stock', String(d.new ?? '')], ['Available', String(p.stock)]], p.active ? p.id : null) };
     }
+    if (row.kind === 'bakongtoken') {
+      let d = {}; try { d = JSON.parse(row.detail || '{}'); } catch { /* keep empty */ }
+      return `⚠️ <b>Bakong refused the KHQR token</b> (${html(d.error || 'unknown reason')}).\nKHQR payments are NOT being confirmed automatically. Get a new token at api-bakong.nbc.gov.kh, put it in .env as BAKONG_TOKEN and restart the shop.${link('/admin/payments#khqr', 'Open Payments')}`;
+    }
+    const why = () => { try { return JSON.parse(row.detail || '{}').why || ''; } catch { return ''; } };
     const hasProof = (column) => !!db.prepare(`SELECT 1 FROM payment_proofs WHERE ${column} = ?`).get(row.ref_id);
     if (row.kind === 'topupproof') {
       const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
       if (!r || r.status !== 'pending') return null;
       return `📎 <b>Screenshot for top-up request #${r.id}</b> (${usd(r.amount_cents)}). Check it, then approve.${link('/admin/payments', 'Open Payments')}`;
+    }
+    if (row.kind === 'topuppaid' || row.kind === 'topupproblem') {
+      const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
+      if (!r) return null;
+      return row.kind === 'topuppaid'
+        ? `✅ <b>Top-up #${r.id}</b> (${usd(r.amount_cents)}) was paid by KHQR. Bakong confirmed it and the balance is credited.`
+        : `⚠️ <b>Check the KHQR payment for top-up #${r.id}</b> (${usd(r.amount_cents)}): ${html(why())} It was not credited.${link('/admin/payments#topups', 'Open Payments')}`;
     }
     if (row.kind === 'topup') {
       const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
@@ -125,6 +137,9 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     const open = link(`/orders/${o.id}`, 'Open the order');
     if (row.kind === 'paid') {
       return `✅ <b>Order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}) was paid by KHQR. Bakong confirmed it.${open}`;
+    }
+    if (row.kind === 'khqrproblem') {
+      return `⚠️ <b>Check the KHQR payment for order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}): ${html(why())} It was not marked paid.${open}`;
     }
     if (row.kind === 'expired') {
       return `⌛ <b>Order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}) was cancelled: not paid in time. Its stock is back on sale.\nIf the customer did pay, please contact them.${open}`;

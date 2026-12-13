@@ -732,3 +732,9 @@ input[type="file"][data-shrink] { width:100%; max-width:100%; box-sizing:border-
 .spin { width:16px; height:16px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--accent); animation:spin 1s linear infinite; flex:none; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation:none; } }
+
+.callout.warn { border-color:#d97706; background:color-mix(in srgb, #f59e0b 14%, var(--card)); }
+.warn-text { color:#b45309; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .warn-text { color:#fbbf24; } }
+:root[data-theme="dark"] .warn-text { color:#fbbf24; }
+.next-steps li .khqr { margin-top:4px; }

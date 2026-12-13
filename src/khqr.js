@@ -60,7 +60,7 @@ function createBakong({ token = '', apiBase = 'https://api-bakong.nbc.gov.kh', l
       if (res.ok) return { paid: false };
       const error = clean(body.responseMessage || `Bakong answered ${res.status}`);
       log(`Bakong check failed: ${error}`);
-      return { error };
+      return { error, auth: res.status === 401 || res.status === 403 };
     } catch (err) {
       const error = clean(err.name === 'TimeoutError' ? 'Bakong did not answer in time.' : `Could not reach Bakong (${err.cause?.code || err.message})`);
       log(`Bakong check failed: ${error}`);

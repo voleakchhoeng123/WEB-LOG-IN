@@ -1,6 +1,6 @@
 // HTML for the shop. Every value is escaped with esc() before it goes in the page.
 // Fixed text goes through t() so it can appear in English or Khmer.
-const { esc, field, errorList, ICONS, backButton, proofForm, proofShot } = require('./views');
+const { esc, field, errorList, ICONS, backButton, proofForm, proofShot, qrBox } = require('./views');
 const { t, getLang, productNames, localName } = require('./i18n');
 const { usd, khr } = require('./money');
 const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_LABEL, PRODUCT_TYPES, TYPE_LABEL, TYPE_FORM_LABEL, productTypeKey,
@@ -194,17 +194,13 @@ function orderNext(o, hasItems) {
   return t('Delivered. Thank you for shopping with us!');
 }
 
-// The KHQR code on a waiting order. The page asks every few seconds whether it was paid (public/app.js).
-const khqrBox = (o, qr, owner) => `
-  <div class="khqr"${owner && qr.auto ? ` data-pay-poll="/orders/${o.id}/payment-status"` : ''}>
-    <div class="khqr-card"><div class="khqr-head">KHQR</div>
-      <div class="khqr-amount">${usd(o.total_cents)}</div>
-      <div class="khqr-code" role="img" aria-label="${esc(t('QR code to pay {amount}', { amount: usd(o.total_cents) }))}">${qr.svg}</div></div>
-    <p>${t('Open your bank app (ABA, ACLEDA, Wing ...), choose Scan, and scan this code. The amount and order number are filled in for you.')}</p>
-    <p class="muted-sm">${t('This code works until {when}. After that, open this page again for a new one.', { when: esc(when(qr.expires)) })}</p>
-    ${qr.auto ? `<p class="khqr-wait" data-pay-wait><span class="spin" aria-hidden="true"></span>${t('Waiting for your payment. This page updates by itself.')}</p>`
-      : ''}
-  </div>`;
+// The KHQR code on a waiting order.
+const khqrBox = (o, qr, owner) => qrBox({ cents: o.total_cents, svg: qr.svg, expires: qr.expires, auto: qr.auto, poll: owner ? `/orders/${o.id}/payment-status` : '',
+  scanText: t('Open your bank app (ABA, ACLEDA, Wing ...), choose Scan, and scan this code. The amount and order number are filled in for you.') });
+// A KHQR payment that did not add up: the shop checks it by hand.
+const khqrProblem = (o, isAdmin) => (o.khqr_problem ? `<p class="callout warn">${isAdmin
+  ? `⚠️ ${esc(t('This KHQR payment needs checking: {why} It was not marked paid.', { why: o.khqr_problem }))}`
+  : esc(t('We received a payment for this order that needs a quick check by the shop. We will update you soon.'))}</p>` : '');
 
 // The product cards, used by the Shop and the Home page.
 const productGrid = (products, rate, csrf) => `<div class="grid">${products.map((p) => {
@@ -459,7 +455,8 @@ const shopViews = {
         <div class="pay-box">
           <h2>${t('Payment: {method}', { method: esc(payText(o.payment_method)) })}</h2>
           ${payInfo}
-          ${qr ? khqrBox(o, qr, owner) : ''}
+          ${khqrProblem(o, isAdmin)}
+          ${qr && !o.khqr_problem ? khqrBox(o, qr, owner) : ''}
           ${deadline ? `<p class="muted-sm">${isAdmin && !owner
             ? t('Cancels automatically after {when} unless you mark it paid.', { when: esc(when(deadline)) })
             : t('Please pay before {when}. After that the order is cancelled automatically.', { when: esc(when(deadline)) })}</p>` : ''}

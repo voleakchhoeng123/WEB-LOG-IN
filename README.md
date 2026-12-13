@@ -381,6 +381,12 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   when the money went to your account, in dollars, for the full amount. Anything else is left for you to check. The
   customer gets their code at once, and you get a Telegram message. Without a token, check your bank app and mark
   orders paid yourself. The token expires after about 90 days: renew it on the same site.
+  **Top-ups by KHQR:** on the balance page the customer picks *Bakong KHQR*, scans the QR and the balance (plus any
+  top-up bonus) is credited by itself; you only get a "paid" message, nothing to approve. A QR nobody pays is closed an
+  hour after it runs out. **Problems are never accepted silently:** a payment with the wrong amount, currency or
+  account is flagged on the order or top-up (⚠️ on the Payments page) and sent to Telegram, for you to check by hand;
+  a refused or expired Bakong token shows **Token refused** on the Payments page and sends a Telegram warning (at most
+  every 6 hours) until you put a new token in `.env` and restart.
 - **Customer updates:** when you mark an order paid, shipped, delivered or cancelled, save its code or link, or
   approve or reject a top-up, the customer gets an update in their account (a red number on **Account**). If Gmail is set
   up (see above) they also get an email in their language, with a link. Codes and links are never put in the email.

@@ -1,5 +1,5 @@
 // HTML for the customer's own pages: Account (profile) and Balance (top-up). Every value goes through esc().
-const { esc, field, errorList, backButton, fileField, proofForm } = require('./views');
+const { esc, field, errorList, backButton, fileField, proofForm, qrBox } = require('./views');
 const { t, getLang } = require('./i18n');
 const { usd, khr } = require('./money');
 const { PAYMENT_LABEL } = require('./shopData');
@@ -121,7 +121,15 @@ const accountViews = {
         <span class="stat-s">${waiting ? t('The shop will confirm them soon.') : '&nbsp;'}</span></div>
     </div>
     ${`<section class="card inv-card">${stepper}
-      ${pending.length ? `<h2>${t('Next step')}</h2><ul class="next-steps">${pending.slice(0, 3).map((r) => `<li>
+      ${pending.length ? `<h2>${t('Next step')}</h2><ul class="next-steps">${pending.slice(0, 3).map((r) => r.method === 'khqr' ? `<li id="pay-${r.id}">
+        ${r.khqr_problem ? `<p class="callout warn">${t('We received your payment, but it needs a quick check by the shop. Your balance is updated once it is confirmed.')}</p>`
+          : r.qr ? `${qrBox({ cents: r.amount_cents, svg: r.qr.svg, expires: r.qr.expires, auto: r.qr.auto, poll: `/wallet/requests/${r.id}/payment-status`,
+            scanText: r.qr.auto ? t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in, and your balance is updated by itself.')
+              : t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in. The shop adds it to your balance once they see the payment.') })}
+            ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}
+            <form method="post" action="/wallet/requests/${r.id}/cancel" class="inline">${csrfInput(csrf)}<button class="link">${t('Cancel this top-up')}</button></form>`
+          : `<p>${t('Your QR code is being prepared. Please refresh the page.')}</p>`}
+      </li>` : `<li>
         <p><strong>${t('Your request for {amount} is waiting for the shop to confirm it ({method}, reference {ref}).', { amount: usd(r.amount_cents), method: esc(payName(r.method)), ref: esc(r.reference) })}</strong></p>
         ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}
         ${r.method === 'manual' ? `<p class="muted-sm">${t('The shop will message you with the payment details.')}</p>`
@@ -136,6 +144,7 @@ const accountViews = {
         ${methods.length ? `
           <p class="muted-sm">${manualOnly ? t('1. Choose an amount and send this form. 2. The shop messages you the payment details and you send the money. 3. The shop checks the payment and adds it to your balance.')
             : t('1. Send the money to one of the accounts on the right. 2. Fill in this form. 3. The shop checks the payment and adds it to your balance.')}</p>
+          ${methods.includes('khqr') ? `<p class="callout">${t('Fastest: choose Bakong KHQR, then scan the QR code with any bank app. No reference to type.')}</p>` : ''}
           ${bonus.bp ? `<p class="promo-banner"><span class="promo-badge">+${bonus.pct}%</span> ${t('Lifetime promotion: get {pct}% extra on every top-up.', { pct: bonus.pct })}</p>` : ''}
           ${forCart ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
           ${errorList(errors)}
