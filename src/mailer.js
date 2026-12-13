@@ -3,7 +3,7 @@
 // console instead, so you can still test password reset on your own computer.
 const nodemailer = require('nodemailer');
 
-function createMailer({ user, appPassword, fromName = 'Web Login' }) {
+function createMailer({ user, appPassword, fromName = 'SELLING KH' }) {
   if (!user || !appPassword) {
     const outbox = [];
     return {

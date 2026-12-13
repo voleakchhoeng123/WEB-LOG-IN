@@ -6,6 +6,9 @@
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning server.js",
     "dev": "node --watch --no-warnings=ExperimentalWarning server.js",
+    "seed": "node scripts/seed.js",
+    "make-admin": "node scripts/make-admin.js",
+    "backup": "node scripts/backup.js",
     "test": "node --no-warnings=ExperimentalWarning --test"
   },
   "license": "MIT",
@@ -16,7 +19,9 @@
     "express-rate-limit": "^8.7.6",
     "express-session": "^1.19.0",
     "helmet": "^9.0.0",
-    "nodemailer": "^10.6.6"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.6",
+    "qrcode": "^1.5.4"
   },
   "private": true,
   "engines": {

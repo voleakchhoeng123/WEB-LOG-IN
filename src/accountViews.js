@@ -1,0 +1,187 @@
+// HTML for the customer's own pages: Account (profile) and Balance (top-up). Every value goes through esc().
+const { esc, field, errorList, backButton, fileField, proofForm } = require('./views');
+const { t, getLang } = require('./i18n');
+const { usd, khr } = require('./money');
+const { PAYMENT_LABEL } = require('./shopData');
+const { helpers: h } = require('./shopViews');
+
+const { when, dateOnly, csrfInput, textarea, provinceSelect, firstChar, orderNo } = h;
+
+const payName = (m) => t(PAYMENT_LABEL[m] || m);
+const REQUEST_STATUS = { pending: 'Waiting for the shop', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
+const LEDGER_KIND = { topup: 'Top-up', bonus: 'Top-up bonus', spend: 'Order payment', refund: 'Refund', adjust: 'Change by the shop' };
+// The bonus a top-up request carries: what was credited if approved, what was promised while it waits (rejected or cancelled: none).
+const bonusOf = (r) => (r.status === 'approved' ? r.bonus_cents : r.status === 'pending' ? Math.round((r.amount_cents * (r.bonus_bp || 0)) / 10000) : 0);
+const badgeFor = (status) => `<span class="badge ${status === 'approved' ? 'paid' : status === 'pending' ? 'pending' : 'cancelled'}">${esc(t(REQUEST_STATUS[status] || status))}</span>`;
+// A ledger line about an order is stored as order:ID and shown with the order number as it looks today.
+const refText = (ref) => {
+  const o = /^order:(\d+)$/.exec(ref || '');
+  if (o) return t('Order {no}', { no: esc(orderNo(Number(o[1]))) });
+  const b = /^bonus:(\d+)$/.exec(ref || '');
+  return b ? t('{pct}% lifetime top-up bonus', { pct: Number((Number(b[1]) / 100).toFixed(2)) }) : esc(ref);
+};
+const money = (cents) => `${cents < 0 ? '−' : cents > 0 ? '+' : ''}${usd(Math.abs(cents))}`;
+
+// The ledger as a table (used by the customer and by the admin looking at a customer).
+function ledgerTable(rows) {
+  if (!rows.length) return `<p class="muted-sm">${t('No movements yet.')}</p>`;
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>${t('Date')}</th><th>${t('What')}</th><th>${t('Amount')}</th><th>${t('Balance after')}</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td>
+      <td>${esc(t(LEDGER_KIND[r.kind] || r.kind))}${r.ref ? `<div class="muted-sm">${refText(r.ref)}</div>` : ''}</td>
+      <td class="${r.amount_cents < 0 ? 'neg' : 'pos'}"><strong>${money(r.amount_cents)}</strong></td><td>${usd(r.balance_after)}</td></tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+const accountViews = {
+  // ---------- Account (profile) ----------
+  account: ({ u, stats, values, updates = [], errors = [], pwErrors = [], csrf, rate }) => `
+    <section class="card profile-head">
+      <span class="avatar big" aria-hidden="true">${esc(firstChar(u.name || u.email).toUpperCase())}</span>
+      <div class="profile-id">
+        <h1>${esc(u.name)}</h1>
+        <p class="muted-sm">${esc(u.email)} · ${t('Member since {date}', { date: esc(dateOnly(u.created_at)) })}</p>
+      </div>
+      <form method="post" action="/logout" class="logout-form">${csrfInput(csrf)}<button class="btn ghost small">${t('Log out')}</button></form>
+    </section>
+    <div class="stats">
+      <div class="stat"><span class="stat-n">${usd(u.balance_cents)}</span><span class="stat-l">${t('Account balance')}</span>
+        <span class="stat-s">≈ ${khr(u.balance_cents, rate)}</span><a class="btn small stat-btn" href="/wallet">${t('Top up')}</a></div>
+      <div class="stat"><span class="stat-n">${stats.orders}</span><span class="stat-l">${t('Orders')}</span>
+        <span class="stat-s">&nbsp;</span><a class="btn ghost small stat-btn" href="/orders">${t('View orders')}</a></div>
+      <div class="stat"><span class="stat-n">${usd(stats.spent)}</span><span class="stat-l">${t('Total spent')}</span>
+        <span class="stat-s">${stats.last ? t('Last order {date}', { date: esc(dateOnly(stats.last)) }) : '&nbsp;'}</span></div>
+    </div>
+    ${updates.length ? `<section class="card inv-card" id="updates">
+      <h2>${t('Updates')}</h2>
+      <ul class="notice-list">${updates.map((n) => `<li${n.fresh ? ' class="fresh"' : ''}><a href="${n.href}">
+        <span>${esc(n.text)}${n.fresh ? ` <span class="tag auto">${t('New')}</span>` : ''}</span><span class="muted-sm">${esc(when(n.at))}</span></a></li>`).join('')}</ul>
+    </section>` : ''}
+    <div class="split even">
+      <section class="card">
+        <h2>${t('Your details')}</h2>
+        <p class="muted-sm">${t('We fill these in for you at checkout.')}</p>
+        ${errorList(errors)}
+        <form method="post" action="/account" novalidate>
+          ${csrfInput(csrf)}
+          ${field('name', 'Full name', 'text', values.name, 'autocomplete="name" required maxlength="80"')}
+          <div class="field"><label for="email-ro">${t('Email')}</label>
+            <input id="email-ro" type="email" value="${esc(u.email)}" readonly aria-readonly="true">
+            <p class="muted-sm">${t('Your email is your login and cannot be changed here.')}</p></div>
+          ${field('phone', 'Phone number', 'tel', values.phone, 'autocomplete="tel" placeholder="012 345 678" inputmode="tel" maxlength="20"')}
+          ${field('contact', 'Telegram username or other contact', 'text', values.contact, 'maxlength="100" placeholder="@username" autocomplete="off"')}
+          ${provinceSelect(values.province).replace(' required', '')}
+          ${textarea('address', 'Address (house, street, commune, district)', values.address, 'maxlength="300" autocomplete="street-address"')}
+          <button class="btn full">${t('Save details')}</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>${t('Password')}</h2>
+        ${u.password_hash ? `
+          ${errorList(pwErrors)}
+          <form method="post" action="/account/password" novalidate>
+            ${csrfInput(csrf)}
+            ${field('current', 'Current password', 'password', '', 'autocomplete="current-password" required')}
+            ${field('password', 'New password (at least 8 characters)', 'password', '', 'autocomplete="new-password" required minlength="8" data-strength')}
+            ${field('confirm', 'Confirm new password', 'password', '', 'autocomplete="new-password" required')}
+            <button class="btn full">${t('Change password')}</button>
+          </form>
+          <p class="muted-sm">${t('Changing it logs you out of your other devices.')}</p>`
+          : `<p>${t('You sign in with Google, so there is no password to change.')}</p>
+             <p class="muted-sm">${t('To also log in with an email and password, use "Forgot password?" on the Log in page.')}</p>`}
+        <h2 class="mt">${t('Sign-in')}</h2>
+        <p class="muted-sm">${u.google_id ? t('Signs in with Google') : t('Signs in with a password')}</p>
+      </section>
+    </div>`,
+
+  // ---------- Balance ----------
+  wallet: ({ u, methods, accounts, manualOnly = false, requests, ledger, values = {}, errors = [], csrf, rate, waiting, limits, presets = [], recommended = 1000, forCart = false, suggested = 0, refCode = '', bonus = { enabled: false, pct: 0, bp: 0 } }) => {
+    const pending = requests.filter((r) => r.status === 'pending');
+    const accountOf = (m) => (accounts.find((a) => a.method === m) || {}).account || '';
+    // Where the customer is: choosing an amount, or waiting for the shop to confirm (the money is already sent).
+    const at = pending.length ? 2 : 0;
+    const steps = ['Choose an amount', 'Send the money', 'The shop confirms'];
+    const stepper = `<ol class="tracker" aria-label="${esc(t('Top-up steps'))}">${steps.map((label, i) =>
+      `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><span class="dot-n">${i < at ? '✓' : i + 1}</span><span>${t(label)}</span></li>`).join('')}</ol>`;
+    // Quick amounts: the usual ones, the one worked out from the cart (if they came from checkout), and the recommended one.
+    const chips = [...new Set([...(suggested && !presets.includes(suggested) ? [suggested] : []), ...presets])].sort((x, y) => x - y);
+    const best = suggested || recommended;
+    const chosen = Math.round(parseFloat(values.amount || '0') * 100);
+    const quick = `<div class="quick-amounts" role="group" aria-label="${esc(t('Quick amounts'))}">${chips.map((c) =>
+      `<button type="button" class="chip-btn${c === chosen ? ' on' : ''}" data-amount="${(c / 100).toFixed(2)}">${usd(c).replace('.00', '')}${c === best
+        ? `<small>${suggested ? t('For your cart') : t('Recommended')}</small>` : ''}</button>`).join('')}</div>`;
+    return `
+    ${backButton('/account', t('← Account'))}
+    <h1>${t('Account balance')}</h1>
+    <div class="stats">
+      <div class="stat balance-card"><span class="stat-n">${usd(u.balance_cents)}</span><span class="stat-l">${t('Available to spend')}</span>
+        <span class="stat-s">≈ ${khr(u.balance_cents, rate)}</span>
+        <span class="stat-actions"><a class="btn small" href="#topup">${t('Top up')}</a><a class="btn ghost small" href="/shop">${t('Go shopping')}</a></span></div>
+      <div class="stat"><span class="stat-n">${waiting}</span><span class="stat-l">${t('Top-ups waiting')}</span>
+        <span class="stat-s">${waiting ? t('The shop will confirm them soon.') : '&nbsp;'}</span></div>
+    </div>
+    ${`<section class="card inv-card">${stepper}
+      ${pending.length ? `<h2>${t('Next step')}</h2><ul class="next-steps">${pending.slice(0, 3).map((r) => `<li>
+        <p><strong>${t('Your request for {amount} is waiting for the shop to confirm it ({method}, reference {ref}).', { amount: usd(r.amount_cents), method: esc(payName(r.method)), ref: esc(r.reference) })}</strong></p>
+        ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}
+        ${r.method === 'manual' ? `<p class="muted-sm">${t('The shop will message you with the payment details.')}</p>`
+          : accountOf(r.method) ? `<p class="muted-sm">${t('If you have not sent the money yet, send {amount} to:', { amount: usd(r.amount_cents) })} <span class="acct">${esc(accountOf(r.method))}</span></p>` : ''}
+        ${r.proof ? `<p class="muted-sm">📎 <a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Your screenshot')}</a></p>` : ''}
+        ${proofForm(`/wallet/requests/${r.id}/proof`, csrf, `proof-${r.id}`, !!r.proof)}
+      </li>`).join('')}</ul>` : ''}
+    </section>`}
+    <div class="split even">
+      <section class="card" id="topup">
+        <h2>${t('Top up your balance')}</h2>
+        ${methods.length ? `
+          <p class="muted-sm">${manualOnly ? t('1. Choose an amount and send this form. 2. The shop messages you the payment details and you send the money. 3. The shop checks the payment and adds it to your balance.')
+            : t('1. Send the money to one of the accounts on the right. 2. Fill in this form. 3. The shop checks the payment and adds it to your balance.')}</p>
+          ${bonus.bp ? `<p class="promo-banner"><span class="promo-badge">+${bonus.pct}%</span> ${t('Lifetime promotion: get {pct}% extra on every top-up.', { pct: bonus.pct })}</p>` : ''}
+          ${forCart ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
+          ${errorList(errors)}
+          <form method="post" action="/wallet/topup" enctype="multipart/form-data" novalidate>
+            ${csrfInput(csrf)}
+            ${quick}
+            ${field('amount', 'Amount in US dollars', 'text', values.amount, `required inputmode="decimal" placeholder="10.00" maxlength="9"`)}
+            <p class="muted-sm">${t('From {min} to {max} each time.', { min: usd(limits.min), max: usd(limits.max) })}</p>
+            ${bonus.bp ? `<p class="bonus-line" data-bonus-bp="${bonus.bp}" data-text="${esc(t('You pay {pay} and get {get} in your balance, including {bonus} bonus.'))}" hidden></p>` : ''}
+            ${manualOnly ? '<input type="hidden" name="method" value="manual">'
+              : `<div class="field"><label for="method">${t('How did you send it?')}</label>
+              <select id="method" name="method" required>${methods.map((m) => `<option value="${esc(m)}"${values.method === m ? ' selected' : ''}>${esc(payName(m))}</option>`).join('')}</select></div>`}
+            ${manualOnly
+              ? field('reference', 'Your Telegram or phone number (the shop sends you the payment details there)', 'text', values.reference, 'required maxlength="100" autocomplete="off" placeholder="@username or 012 345 678"')
+              : `${field('reference', 'Payment reference (filled in for you)', 'text', values.reference, `maxlength="100" autocomplete="off" data-auto-ref data-code="${esc(refCode)}" placeholder="${esc(refCode)}"`)}
+                <p class="muted-sm">${t('Write this reference in the note of your payment, so the shop can find it. Already have a transaction ID? Type it here instead.')}</p>`}
+            ${fileField('proof', 'Payment screenshot (optional)')}
+            <button class="btn full">${t('Send top-up request')}</button>
+          </form>`
+          : `<p>${t('Top-up is not available right now. Please contact the shop.')}</p>`}
+      </section>
+      <section class="card">
+        <h2>${t('Where to send the money')}</h2>
+        ${accounts.length && !manualOnly ? `<ul class="mini big">${accounts.map((a) => `<li><span><strong>${esc(payName(a.method))}</strong></span><span class="acct">${esc(a.account)}</span></li>`).join('')}</ul>
+          <p class="muted-sm">${t('Write the reference from the form in the note of your payment, so we can find it.')}</p>`
+          : `<p class="muted-sm">${t('No payment account is set up yet. Send your request and the shop will message you the payment details.')}</p>`}
+        <h2 class="mt">${t('Spend it at checkout')}</h2>
+        <p class="muted-sm">${t('Choose "Account balance" when you pay. Your order is paid straight away.')}</p>
+        <p><a class="btn ghost small" href="/shop">${t('Go shopping')}</a></p>
+      </section>
+    </div>
+    <section class="card inv-card">
+      <h2>${t('Your top-up requests')}</h2>
+      ${requests.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>${t('Date')}</th><th>${t('Amount')}</th><th>${t('Method')}</th><th>${t('Reference')}</th><th>${t('Status')}</th><th></th></tr></thead>
+        <tbody>${requests.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td><td><strong>${usd(r.amount_cents)}</strong>${bonusOf(r) > 0 ? `<div class="muted-sm">${t('+{amount} bonus', { amount: usd(bonusOf(r)) })}</div>` : ''}</td>
+          <td>${esc(payName(r.method))}</td><td>${esc(r.reference)}${r.proof ? `<div class="muted-sm"><a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Screenshot')}</a></div>` : ''}</td>
+          <td>${badgeFor(r.status)}${r.status === 'rejected' && r.note ? `<div class="muted-sm">${esc(r.note)}</div>` : ''}</td>
+          <td>${r.status === 'pending' ? `<form method="post" action="/wallet/requests/${r.id}/cancel" class="inline">${csrfInput(csrf)}<button class="link">${t('Cancel')}</button></form>` : ''}</td></tr>`).join('')}</tbody>
+      </table></div>` : `<p class="muted-sm">${t('You have not asked for a top-up yet.')}</p>`}
+    </section>
+    <section class="card inv-card">
+      <h2>${t('Balance history')}</h2>
+      ${ledgerTable(ledger)}
+    </section>`;
+  },
+};
+
+module.exports = { accountViews, ledgerTable, badgeFor, bonusOf, orderNo, getLang };

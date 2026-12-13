@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { createApp } = require('../src/app');
 const { openDb } = require('../src/db');
 
-let server, base;
+let server, base, db;
 const realFetch = globalThis.fetch;
 let googleUser = { sub: 'g-123', email: 'Lina@gmail.com', email_verified: true, name: 'Lina' };
 
@@ -19,9 +19,10 @@ before(async () => {
     }
     return realFetch(url, opts);
   };
-  const { app } = createApp({ sessionSecret: 'y'.repeat(40), db: openDb(':memory:'), rateLimit: false,
+  db = openDb(':memory:');
+  const { app } = createApp({ sessionSecret: 'y'.repeat(40), db, rateLimit: false,
     googleClientId: 'cid', googleClientSecret: 'secret' });
-  await new Promise((r) => { server = app.listen(0, r); });
+  await new Promise((r) => { server = app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;
 });
 after(() => { server.close(); globalThis.fetch = realFetch; });
@@ -66,4 +67,16 @@ test('unverified Google email is refused', async () => {
   const state = new URL((await go('/auth/google')).location).searchParams.get('state');
   await go(`/auth/google/callback?state=${state}&code=good-code`);
   assert.match((await go('/login')).html, /not verified/);
+});
+
+test('admin accounts cannot be entered through Google', async () => {
+  db.prepare("INSERT INTO users (email, name, password_hash, created_at, is_admin) VALUES ('boss@gmail.com', 'Boss', 'x', 1, 1)").run();
+  googleUser = { sub: 'g-boss', email: 'Boss@gmail.com', email_verified: true, name: 'Boss' };
+  const go = browser();
+  const state = new URL((await go('/auth/google')).location).searchParams.get('state');
+  const cb = await go(`/auth/google/callback?state=${state}&code=good-code`);
+  assert.equal(cb.location, '/login');
+  assert.match((await go('/login')).html, /Admin accounts cannot sign in with Google\. Please log in with your email and password/);
+  assert.doesNotMatch((await go('/')).html, /You are logged in/);
+  assert.equal(db.prepare("SELECT google_id FROM users WHERE email = 'boss@gmail.com'").get().google_id, null); // never linked
 });

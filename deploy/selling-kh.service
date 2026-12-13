@@ -1,0 +1,25 @@
+# Keeps the site running, starts it on boot, and restarts it if it crashes.
+# Copy to /etc/systemd/system/selling-kh.service (see DEPLOY.md).
+
+[Unit]
+Description=SELLING KH shop
+After=network.target
+
+[Service]
+Type=simple
+User=sellingkh
+WorkingDirectory=/opt/selling-kh
+EnvironmentFile=/opt/selling-kh/.env
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning server.js
+Restart=always
+RestartSec=3
+
+# The site only needs to write to its own data folder.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/selling-kh/data /opt/selling-kh/backups
+
+[Install]
+WantedBy=multi-user.target

@@ -1,4 +1,4 @@
-# Web Login
+# SELLING KH
 
 A small website where people can **create an account, log in, log out and reset a
 forgotten password**. Reset links are emailed through **Gmail**. There is also an
@@ -33,7 +33,7 @@ instead of sent, so you can test everything straight away.
 1. Sign in to the Gmail account the emails should come from.
 2. Turn on **2-Step Verification**: https://myaccount.google.com/security
 3. Create an **App password**: https://myaccount.google.com/apppasswords
-   (name it "Web Login"; Google shows a 16-letter password once).
+   (name it "SELLING KH"; Google shows a 16-letter password once).
 4. In `.env` set:
    ```
    GMAIL_USER=yourname@gmail.com
@@ -55,15 +55,428 @@ Gmail allows about 500 emails a day from a normal account, which is plenty for a
 
 If someone signs in with Google using an email that already has an account, the two are linked.
 
+## The shop (selling products in Cambodia)
+
+The site includes a small online shop made for Cambodian sellers:
+
+- **Prices in US dollars** (how most shops price), with the **riel (៛)** amount shown beside them.
+  Set today's rate with `KHR_RATE` in `.env`.
+- Products can have a **Khmer name** as well as an English one.
+- Checkout asks for a **Cambodian phone number** (`012 345 678` or `+855 12 345 678`) and a
+  **province** from the full list of 25. Delivery costs one price in Phnom Penh and another
+  elsewhere (`DELIVERY_PHNOM_PENH`, `DELIVERY_PROVINCE`).
+- **Payment**: cash on delivery is always available. You can also turn on **ABA / KHQR**, **Wing** and
+  **ACLEDA / KHQR** by filling in `PAY_ABA`, `PAY_WING`, `PAY_ACLEDA` in `.env` with your account
+  details. The customer sends the money and writes their order number as the reference; you then mark
+  the order **Paid** yourself. Payments are *not* confirmed automatically (that needs a merchant
+  agreement with the bank, which is outside this project).
+- Stock goes down when an order is placed and is returned if the order is cancelled, so you can't oversell.
+- Customers can see their orders and cancel one that is still *Pending*.
+
+### Admin dashboard and the default login
+
+When you start the site for the first time, an admin account is created for you:
+
+| | |
+|---|---|
+| Email | `admin@shop.local` |
+| Password | `admin12345` |
+
+1. Run `npm start`, open **http://localhost:3000/login** and log in with the details above.
+   (Admins and customers use the **same Log in page**. An admin account lands on the Dashboard; the old
+   `/admin/login` address just forwards to `/login`.)
+2. You land on the **Dashboard**. It is a **summary page only**: you read it, you do not work on it.
+   Pick a period at the top (**Today, Last 7 days, Last 30 days, This month**); the numbers and charts follow it.
+   From top to bottom:
+   - **Four key numbers** for the period: **Sales** (also in riel), **Orders** (and how many were cancelled),
+     **Average order**, and **Buyers** (how many are new and how many are returning, plus new sign-ups).
+     Each shows a **▲ / ▼ percentage** against the stretch of time just before (this week so far vs the
+     same stretch a week ago, today so far vs yesterday by the same hour, and so on). "▲ new" means there
+     was nothing to compare with. Sales always means orders that are paid, shipped or delivered.
+   - **Needs attention**, three lists with a count on each (the count turns orange when there is something to do):
+     - **To send or ship**: orders that are *paid* but still need you: a code or link to send (game top-ups
+       show the player's ID) or a parcel to ship. Oldest payment first, with how long they have waited
+       (orange after 6 hours, red after a day). Orders filled automatically from a list of links are not
+       here, because the customer already has them.
+     - **Waiting for payment**: unpaid orders, oldest first, with how long they have waited (orange after a
+       day, red after three) and how many links or codes each one is *holding*. Cancel orders nobody will
+       pay for so those items go back on sale. **View** opens the full list.
+     - **Running low**: products that are out, have 5 or fewer left, **or are selling so fast they will
+       be gone within a week**, with "about N days left" worked out from the last two weeks of sales.
+   - **Sales over time** (bars by hour for *Today*, by day otherwise) and **Sales by payment method**
+     (ABA, Wing, ACLEDA, cash on delivery: amounts and shares, handy for checking your bank apps).
+   - **Best sellers** (top 5 by number sold) with **No sales in 30 days** (products on sale for over a month
+     that have not sold: maybe lower the price or hide them), and **Sales by category**.
+   - **Recent orders** and **Recent stock changes** (who changed what).
+   - **Stock overview**: how many products are well stocked, running low or out, and a table by category.
+
+   When an order is first marked **Paid** the shop remembers the time, so "To send or ship" counts from the
+   payment, not from when the order was placed. (Orders paid before this was added fall back to the order time.)
+
+   Admins move around with the **menu at the bottom of every page** (Dashboard, Orders, Products, Inventory,
+   Customers, More). There is no menu bar across the top, and no Shop entry: the admin area is for running
+   the shop, not browsing it. **More** opens every other tool, grouped as in the admin plan (see *The rest of
+   the admin menu* below). The first three entries are where you work:
+   - **Orders**: move them through *Pending → Paid → Shipped → Delivered*, or *Cancelled*.
+   - **Products**: add and edit products, **add stock**, and manage **Categories**.
+   To see the store as a customer does, open it in a private window, or use a customer account.
+
+   The Dashboard has no buttons and no forms. Nothing on it adds stock or edits a product; the only links
+   lead to Orders.
+
+#### Finding products: the filter bar
+At the top of **Products** there is a filter bar for when the list gets long. Choose any combination; a
+product must match all of them:
+
+| Filter | Choices |
+|---|---|
+| **Search** | part of the English or Khmer name (any case; `%` and `_` count as ordinary letters) |
+| **Category** | a category, or *No category* |
+| **Product type** | Physical goods, Game top-up, Subscription, Software licence, Gift card, Access link, Course, Other |
+| **Stock** | Out of stock, Low (1 to 5 left), Low or out, Well stocked (more than 5) |
+| **Status** | Visible or Hidden |
+| **Delivery** | Automatic (list of links or codes), or "I send it myself" |
+
+The list updates as soon as you change a menu (or press **Filter**, or Enter in the search box). It says
+"Showing 3 of 14 products", highlights the menus in use, and **Clear filters** resets everything. A filtered
+list has its own short address, for example `/admin/products?stock=attention`, so you can bookmark it:
+handy ones are *Low or out* (what to restock) and *Hidden*. Filtering only changes what you see; Edit and
+Add stock work the same on a filtered list.
+
+#### Stock is managed in Products
+Open **Products**. Every product has an **Add stock** link (see "Adding stock" below).
+
+- The product edit form shows the current stock but cannot change it. (A new product still asks for its
+  starting stock once.)
+- On a product's stock page you can **add** stock (it is added to what is there now) or, if a count was
+  wrong, **set the exact number**.
+- Every change is logged (who, which product, old → new) and the latest are shown on the Dashboard under
+  *Recent stock changes*.
+- If an order comes in while you have the page open, saving an exact number is refused with a message
+  instead of overwriting a number you hadn't seen yet.
+- Orders and cancellations still adjust stock automatically.
+
+#### Categories
+Categories are for **browsing**, for example *Games*, *Streaming*, *Software*, *Gift Cards*, *AI Tools*.
+(They are separate from a product's **type**, which decides *how it is sold*: shipped, game top-up, link...)
+
+- **Products → Categories** lists them with how many products each has. Add one with an English name and
+  an optional Khmer name; rename or delete from **Edit**. Deleting a category never deletes products: they
+  just have no category afterwards. Names are unique, ignoring upper and lower case.
+- In **Add / Edit product**, pick the **Category** from a menu (or "No category").
+- The **Products** list shows each product's category.
+- In the **Shop**, shoppers get a bar of category buttons (*All*, *Games*, *Streaming*, ...) that filters the
+  products and works together with search. It only lists categories that have visible products, and it
+  is hidden when it would not help (for example, only one category and nothing outside it). Khmer pages
+  show the Khmer category name. A product's page links to its category. Until you create categories, the
+  shop shows the product-type buttons instead.
+- `npm run seed` also creates six sample categories and puts the sample products in them. It never changes
+  a category you already chose.
+
+#### Admin and customer access are kept apart
+- **One Log in page:** admins and customers both log in at `/login`. An admin account goes to the Dashboard,
+  a customer to the home page. "Continue with Google" is for customers only: admin accounts are refused
+  there. A wrong password gives the same message for everyone, so nobody can tell who is an admin.
+- **Two kinds of session:** logging in as an admin gives an admin-only session; a customer account never
+  counts as an admin. If you make someone an admin (or remove their rights) while they are logged in, they
+  must log in again.
+- **Two menus:** admins see Dashboard, Orders, Products, Inventory, Customers and More only. Customers see Home, Shop, Cart, Orders and
+  never see an admin link.
+- **Admins manage, customers buy:** admins cannot add to the cart or check out. Use a separate customer
+  account to try the shop as a buyer.
+- Every admin page and action checks this on the server. Guests are sent to the Log in page and signed-in
+  customers get "Not allowed". Nothing changes either way.
+
+**This default is only for trying the site on your own computer.** Anyone can read this README, so a
+public shop must not use it:
+
+- Set your own `ADMIN_EMAIL` and `ADMIN_PASSWORD` (8 to 72 characters) in `.env`. They are used the
+  first time the site starts. If you change `ADMIN_PASSWORD` later and restart, the admin's password
+  is updated and the admin is logged out everywhere.
+- If `BASE_URL` starts with `https://` (a real website) and `ADMIN_PASSWORD` is empty, **no default
+  admin is created at all**, so a well-known password can never protect a live shop.
+- An existing account is never promoted to admin automatically. To make someone else an admin, they
+  register normally and you run `npm run make-admin -- their@email.com`. They then log in on the normal Log in page (`/login`).
+
+### Selling digital products
+
+Choose a **Product type** when you add or edit a product. Anything other than *Physical* is digital:
+
+| Type | For example |
+|---|---|
+| Physical product (shipped) | a mug, a krama scarf |
+| Game top-up | Mobile Legends diamonds, Free Fire, PUBG UC |
+| Subscription | Netflix, Spotify, YouTube Premium, Canva Pro |
+| Software licence | Windows or Microsoft 365 keys |
+| Gift card | Google Play, Steam wallet |
+| Access link | an invite link, a shared-account link |
+| Course / download | video course, e-book |
+| Other digital | anything else you deliver online |
+
+Each digital product shows its type as a small label, and shoppers get a **filter bar** (All, Game
+top-up, Subscription, ...) that only lists types you actually have in stock and visible. It combines with
+search. Older digital products with no type count as *Other digital* until you pick one.
+
+**Game top-ups ask the buyer for their Game / player ID at checkout** (required, 3 to 100 characters).
+You see it on the order, next to their contact, so you know where to send the diamonds.
+
+For an order that contains only digital products:
+
+- Checkout does **not** ask for an address or province and charges **no delivery fee**. It asks for
+  the customer's **Telegram username or email** instead. The "note" box is for anything extra.
+- **Cash on delivery is hidden.** Customers pay with ABA / Wing / ACLEDA if you set them in `.env`,
+  otherwise they see "Bank transfer" and you message them the payment details.
+- After you receive the money, open the order in **Admin > Orders**, type the **code, link or account
+  details** in the *Digital delivery* box, save, and set the status to **Paid**. The customer sees it
+  on their order page. It stays hidden until the order is Paid, and is never shown on cancelled orders.
+- An order with both digital and physical items is treated as a normal shipped order.
+
+#### Adding stock (where to click)
+
+Go to **Products**. Every product has an **Add stock** link, and it opens the right page for that product:
+
+| The product is kept as... | **Add stock** opens... | You do |
+|---|---|---|
+| A **number** (mugs, anything you send yourself) | *Stock for ...* with **How many do you want to add?** | Type a quantity and press **Add to stock**. It is added to what is there now, so a sale made a moment ago is never overwritten. |
+| A **list** of links / codes (see below) | *Stock for ...* with a big paste box | Paste one item per line and press **Add to stock**. |
+
+- On a number product's stock page, **Correct the stock** lets you set the exact number if a count was wrong.
+- **Already have a product kept as a number but each customer needs their own link?** Open its
+  **Add stock** page and press **Use a list of links or codes**. Its stock becomes the number of items in
+  the list (0 until you paste them).
+- **Adding a new product (Products → Add product):** choose the **Category** and the **Product type**. The
+  form then shows only what applies. A *physical* product asks for a plain number. *Access link*, *Gift
+  card* and *Software licence* start on **automatic delivery**, which shows a box to paste the links or codes
+  right there (you can also leave it empty and add them later with **Add stock**). Other digital types start
+  on "I send it myself" and ask for a number. Saving always returns you to the Products list.
+
+#### Links, codes and logins as stock (automatic delivery)
+
+When every unit is a *specific* link, code or login (a Gemini invite link, a Netflix login, a licence key,
+a gift-card code), keep them as a **list** instead of a number. Each paying customer gets their own item
+automatically and you never type it again.
+
+**Set it up (example: product "Gemini", type "Access link")**
+1. Admin → Products → **Add product**. Choose the **Product type** (e.g. *Access link*) and set
+   **How do you deliver it?** to *Automatically from my list of links or codes*. Save.
+2. Either paste your items right there in the form (**one per line**), or save and then go to
+   **Products → Add stock** (next to the product), paste them and press **Add to stock**:
+   ```
+   www.geminilink1.com
+   www.geminilink2.com
+   ```
+   Stock is now **2**. It always equals the number of items not yet sold. You can paste hundreds at once.
+   Extra spaces and blank lines are ignored, and an item already in the list is skipped.
+3. Add more any time: **Products → Add stock**.
+
+**What happens to an order**
+| Moment | What the system does |
+|---|---|
+| Customer places the order | Sets aside the next unused item(s), oldest first. Stock drops straight away, so nobody else can get the same one, even if two people buy at the same moment. |
+| Order is *Pending* | The customer **cannot see** the item yet. You can (on the order page). |
+| You mark it **Paid** | The item appears on the customer's order page. Nothing to type or send. |
+| Cancelled **before** payment (by the customer or you) | The item goes back on sale, at the front of the line. |
+| Cancelled **after** payment (a refund) | The item is **not** put back, because the customer has already seen it and it must never be sold twice. The order page tells you so. |
+
+Good to know:
+- Only items that haven't been given to an order can be removed.
+- The Products list shows the number of items left for these products, and there is no number box for them
+  (the list *is* the stock). Every add or remove is recorded under *Recent stock changes*, like any stock change.
+- A link that starts with `http://` or `https://` is clickable for the customer; anything else (a code,
+  `www...`, a login) is shown as plain text.
+- You can switch a product between the two delivery styles later. Switching to a list makes the stock the
+  number of items in it (0 until you add some). Physical products are always a plain number.
+- Payment is still confirmed by you (you see the ABA/Wing money, then press **Paid**). Unpaid orders hold
+  their items until you cancel them, so cancel orders nobody will pay for to free the items.
+
+`npm run seed` adds 13 sample digital products, each with a type (Mobile Legends and Free Fire top-ups, Netflix, Spotify,
+YouTube, Canva, Microsoft 365, Windows key, Google Play, Steam, Telegram Premium, a Khmer Excel course).
+**The prices are examples**, so check them in Admin > Products and hide anything you don't sell. It is
+safe to run again: it only adds products that are missing and never changes ones you edited.
+
+Product photos are linked by an `https://` address (for example from your Facebook page, a Google Drive
+share link that serves the image, or any image host). Photo upload is not built in.
+
+### The rest of the admin menu (Inventory, Customers, Payments, ...)
+
+**More** lists the tools in four groups. Built: Digital Inventory, Customers, Payments, Transactions,
+Delivery, Activity Logs (and Categories). Shown as "Coming soon": Promotions & Coupons, Refunds, Support
+Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
+
+- **Inventory** (`/admin/inventory`): every digital product with *Total, Available, Reserved, Sold, Expired*
+  and a status (In stock / Low / Out of stock). *Reserved* = held by an unpaid order, *Sold* = given to a paying
+  customer. Open a product to add items, see each item's state, **Mark expired**, **Remove** or **Make
+  available**, and read its delivery history (which customer got which item, and when). Links and codes are
+  shown masked; press **Show** to reveal one.
+- **Bulk import:** paste lines, or choose a `.csv` / `.txt` file (it is read in your browser into the box so you
+  can check it). One item per line; to make it expire add a comma and a date: `code-123, 2026-12-31`
+  (sellable until the end of that day, Cambodian time). A first line like `value,expires` is skipped.
+  Duplicates are skipped. Items that expire soonest are sold first, and an expired item is never sold.
+- **Customers** (`/admin/customers`): search, filter, orders / total spent / last order. Open one for their
+  order history. **Suspend** signs them out at once and blocks sign-in (password or Google) until you
+  **Reactivate**; their orders are untouched. Admin accounts are not listed.
+- **Payments** (`/admin/payments`): turn Cash on delivery, ABA, Wing and ACLEDA on or off, set the account
+  text customers see, and a **fee %** per method. What you save here wins over `.env`; methods you never touch
+  keep using `.env`. Checkout reads this on every request, so changes apply immediately. The fee is worked
+  out when an order is placed and stored with it. Below the form, a 30-day monitor shows paid orders, amount
+  received, fees and what is still waiting, per method.
+- **Transactions** (`/admin/transactions`): read-only list of every paid order with fee, net amount and which
+  admin marked it paid; filter by period and method.
+- **Delivery** (`/admin/delivery`): every paid order still waiting for you (a code to send or a parcel to
+  ship), oldest first; filter digital / parcels.
+- **Net profit** (Dashboard): *sales of products - what they cost you - payment fees*. Enter an optional
+  **cost per item** on the product form (only admins see it). The cost is copied into each order when it is
+  placed, so changing it later never rewrites past profit. Products with no cost count as costing nothing and
+  the card says how many. The Dashboard also shows **Total customers**.
+- **Sequence** (`/admin/sequence`, in *More → System*; the old `/admin/settings` address forwards here): choose how order numbers and top-up references look. *Order number starts with* (up to 8 characters, such
+  as `SK-`, or nothing), *Order number length* (1 to 8 digits) and *Top-up reference starts with* (such as
+  `TOPUP-`). The example under the boxes updates as you type. It applies everywhere at once: customer orders,
+  payment notes, the balance history, Transactions and the Activity Logs. The database only ever stores the plain
+  number, so changing the look never changes or loses an order, and you can change it back at any time.
+- **Staff & Permissions** (`/admin/staff`, Owners only; in *More → System*): decide who can sign in to the admin
+  and what each person may open. Every admin account you already have becomes an **Owner** (full access), so
+  nothing changes until you add staff. Add a person with *Add staff* (name, email, a first password you tell them
+  in person, and a role). Roles: **Owner** (everything, including staff), **Manager** (day to day, but no staff,
+  no hand-made balance changes, no Sequence), **Support** (orders, delivery, customers), **Inventory**
+  (products, stock, orders, dashboard) and **Finance** (payments, top-up approvals, transactions, customers,
+  activity). Choose **Custom** to tick exactly which areas someone gets: Dashboard, Orders and delivery, Products
+  and inventory, Customers, Change a customer's balance, Payments and top-ups, Promotions, Sequence, Activity Logs.
+  Staff log in on the normal Log in page. They see only the menu entries and More items they are allowed, and the
+  server refuses every other address (not just hides it), including actions sent by hand. A role change applies on
+  their very next click. You can set a new password for someone (it signs them out), suspend or reactivate them
+  (signed out at once), and every change is in the Activity Logs (filter *Staff*). Every staff member has *My account*
+  (More → My account) to see their access and change their own password. Safeguards: you cannot change your own role or
+  suspend yourself, so you can never lock yourself out, and there is always at least one active Owner.
+- **Notifications → Telegram alerts** (`/admin/notifications`, in *More → Operations*): get a message in
+  Telegram for each **new order** and **top-up request**, and when a product runs low or runs out. One-time setup (about five minutes): in Telegram open
+  **@BotFather**, send `/newbot` and copy the **bot token**; add the bot to your group or channel (or message it);
+  find the **chat id** (send a message, then open `https://api.telegram.org/bot<token>/getUpdates` and look for
+  `"chat":{"id":...}`; a group id starts with a minus); put both in `.env`:
+  `TELEGRAM_BOT_TOKEN=...` and `TELEGRAM_CHAT_ID=...`, then restart. The page then says **Connected** and offers
+  **Send a test message** and **Send a low-stock report now**. By default a product counts as low at **5 or fewer**
+  (change it, 1 to 100, or switch alerts off on the page). You get **one message when a product becomes low and one more
+  when it runs out**, not one per sale; nothing repeats until you restock above the level and it drops again.
+  Each product message is sent on its own, in this format: **🚨 LOW STOCK ALERT** (Product, Available),
+  **📦 STOCK UPDATED** when stock is added (Product, Added, Previous Stock, New Stock, Available) and **💰 PRICE UPDATED**
+  when a price changes (Product, Old Price, New Price, Change or You Save), each ending with ⏰ the Cambodia time. Once the
+  shop runs on an https address (BASE_URL), they also get a **🛒 BUY NOW** button that opens the product. Stock added and
+  price changes have their own switches on the page.
+  Several products that drop together arrive as one message. The shop checks after every sale or stock change and also
+  once a minute (so an item that expires by itself is noticed too). If Telegram refuses (wrong token, wrong chat) the alert
+  is kept and retried after a few minutes, and the page shows the reason. Order and top-up messages have their own
+  switches on the same page; a message that could not be sent waits and is retried, and is dropped after a day. Messages
+  contain order numbers, product names, amounts and counts only, never customer details, and the token is never shown on any page or written to a log. Managers have the
+  Notifications permission by default; Support does not.
+- **Unpaid orders** (`/admin/payments`): an order that is not paid within **24 hours** is cancelled automatically, its
+  stock goes back on sale, and you get a Telegram message. Change the time (1 to 168 hours) or switch it off there.
+  Cash on delivery and balance payments are never cancelled, nor are orders with delivery details saved, nor orders
+  placed before the rule was switched on. Mark received payments as **Paid** in time: a cancelled order cannot be
+  reopened.
+- **Bakong KHQR** (`/admin/payments`, *Bakong KHQR*): turn it on and enter your Bakong account ID (like
+  `yourname@aclb`). At checkout it is offered first; the order page shows one QR code for the exact amount and order
+  number, which any Cambodian bank app can scan (ABA, ACLEDA, Wing ...). A code works for 15 minutes; opening the order
+  again gives a fresh one. To have payments **confirmed automatically**, get a free token at
+  `https://api-bakong.nbc.gov.kh`, put `BAKONG_TOKEN=...` in `.env` and restart: the shop asks Bakong every few
+  seconds while the customer is on the page (and every 20 seconds in the background), and marks the order paid only
+  when the money went to your account, in dollars, for the full amount. Anything else is left for you to check. The
+  customer gets their code at once, and you get a Telegram message. Without a token, check your bank app and mark
+  orders paid yourself. The token expires after about 90 days: renew it on the same site.
+- **Customer updates:** when you mark an order paid, shipped, delivered or cancelled, save its code or link, or
+  approve or reject a top-up, the customer gets an update in their account (a red number on **Account**). If Gmail is set
+  up (see above) they also get an email in their language, with a link. Codes and links are never put in the email.
+- **Payment screenshots:** customers can attach one (JPG, PNG or WebP, up to 5 MB) to an unpaid order or a top-up
+  request. You see it on the order page and on Payments; only that customer and staff with Orders or Payments access can
+  open it. An order with a screenshot is not auto-cancelled: check it and mark it paid, or cancel it yourself.
+  Screenshots are stored in the database, so your backups include them and grow with them.
+- **Activity Logs** (`/admin/activity`): read-only record of important admin changes (sign-ins, product and
+  price changes, stock and items, order status and delivery, payment settings, customer suspension,
+  categories), newest first, filterable.
+
+Not built yet (later phases): coupons, refunds, support tickets, reports, suppliers, API integrations, a Settings page, and a card / PayWay gateway (needs
+merchant credentials).
+
+### Customer account and balance
+
+- **Sign-up** asks for name, email and password, plus an optional **phone number** and **Telegram username**.
+- **Account** (`/account`, the last entry in the customer menu): the customer sees their details, balance, number
+  of orders and total spent. They can edit their name, phone, Telegram, province and address (these fill in
+  checkout automatically) and change their password (this logs out their other devices). The email is the login
+  and cannot be changed there.
+- **Account balance** (`/wallet`): money the customer has already paid to the shop, spent at checkout with
+  **Account balance** (the order is paid straight away, and a code or link is delivered at once).
+- **Top-up is a request**, because there is no payment gateway: the customer sends money to one of your accounts
+  (ABA, Wing, ACLEDA: whatever you switched on in *More → Payments*), then fills in the amount, the way they sent
+  it and a payment reference. The reference fills itself in (like `TOPUP-7K3QX2`) as soon as an amount is
+  chosen: the customer writes it in the note of their payment, and you match it in the request list; they can
+  type their own transaction ID instead. With no payment account set up yet, the form asks for their Telegram
+  or phone instead, and you message them the payment details. The balance does **not** change yet. You check that the money arrived, then press
+  **Approve** (or **Reject**, with an optional reason) in *More → Payments → Top-up requests*. Pending requests
+  also appear on the Dashboard under *Top-ups to approve*. A request can only be decided once, so pressing
+  Approve twice never pays twice. Limits: $1 to $1,000 per request, up to 3 waiting at a time, $10,000 in an account.
+- **Lifetime top-up bonus:** every approved top-up gets **5% extra**, with no end date. Example: a $10.00 top-up
+  puts $10.50 in the balance. The customer sees the promise on the top-up page ("You pay $10.00 and get $10.50")
+  and while the request waits; the balance history shows the amount and the bonus as two lines. The percentage is
+  kept with each request when it is made, so a customer always gets what they were shown, and changing it later
+  only affects new requests. Bonuses are rounded to the cent (a bonus that rounds to nothing is skipped), count
+  toward the $10,000 balance limit, and are paid once even if an approval is pressed twice. Rejected or cancelled
+  requests get none. Change the percentage (0.01 to 50) or turn it off in *More → Promotions & Coupons*.
+- **Confirm before paying:** choosing *Account balance* and pressing **Place order** does **not** pay. It opens a
+  review page (items, delivery details, balance now / will be taken / balance after). Only **Confirm and pay**
+  takes the money, and only for the total shown on that page; if the cart changed meanwhile, the page asks again.
+  **Edit order** returns to the form with everything still filled in. The Confirm button switches off after one
+  press, so a double click cannot pay twice. Other payment methods (ABA, Wing, ACLEDA, cash) still place the order
+  in one step, since they take no money from the balance.
+- **Refunds:** cancelling an order that was paid from the balance puts the money back automatically (once).
+  Orders paid in other ways are not refunded by the system.
+- **Admin:** *Customers* shows each customer's balance. Opening one shows everything they gave at sign-up, their
+  balance history and orders, and lets you **change the balance** by hand (a refund, a gift, a correction) with a
+  required reason the customer can see. Every approval, rejection and change is in the Activity Logs, and every
+  movement of money is written to a ledger that cannot be edited. The balance can never go below $0.
+
+
+## Look and feel
+
+- **Logo and colours**: the SELLING KH logo is in `public/logo.png` (large, with its glow) and
+  `public/logo-sm.png` (header). The favicon and phone home-screen icon are `public/favicon.png` and
+  `public/apple-touch-icon.png`. The logo has white lettering, so the site always shows it on a black
+  background, in light and in dark mode. The site's accent colour is the logo's orange. To change it,
+  edit `--accent` and the related colours at the top of `public/style.css`.
+
+- **Bottom menu** on every page: Home, Shop, Cart (with an item count), and Orders (or Log in when
+  signed out). Admins also get **Admin**. The current page is highlighted. On wide screens it floats
+  as a centred bar.
+- **Light / dark mode**: the sun/moon button in the top bar switches it. The choice is remembered in
+  the browser; until then the site follows the device's setting.
+
+## English and Khmer (ភាសាខ្មែរ)
+
+Every page has an **EN | KH** switch in the top bar. The choice is remembered in a cookie; the first
+time, the site follows the visitor's browser language.
+
+- The whole interface is translated: sign-in, shop, checkout, orders, emails and the admin dashboard,
+  including the 25 province names, order statuses and payment methods.
+- On Khmer pages the product's **Khmer name** is shown first (and the English name under it), and the
+  other way round on English pages. Add the Khmer name when you create a product.
+- Prices stay in US dollars with riel beside them, written with ordinary digits (`$6.50 ≈ 26,700៛`).
+- The password-reset email is sent in the language the visitor was using.
+- Translations live in `src/km.js`. A test fails if any English text in the code is missing a Khmer
+  version, so new features can't ship half-translated.
+
 ## Pages
 
 | Page | What it does |
 |---|---|
 | `/register` | Create an account (name, email, password) |
-| `/login` | Log in with email and password, or with Google |
+| `/login` | Customer login (email and password, or Google) |
+| `/admin/login` | Admin sign-in (separate from the customer login) |
 | `/forgot` | Ask for a password-reset email |
 | `/reset/<token>` | Choose a new password from the emailed link |
 | `/` | Home page; shows who is logged in |
+| `/shop`, `/shop/<id>` | Browse and search products |
+| `/cart`, `/checkout` | Cart and checkout (checkout needs an account) |
+| `/orders`, `/orders/<id>` | A customer's own orders |
+| `/admin`, `/admin/orders`, `/admin/products` | Admin only: dashboard, orders and products |
+| `/lang/en`, `/lang/km` | Switch language |
 
 Set `REQUIRE_GMAIL=true` in `.env` to only allow `@gmail.com` addresses when registering.
 
@@ -76,30 +489,66 @@ Set `REQUIRE_GMAIL=true` in `.env` to only allow `@gmail.com` addresses when reg
 - Every form has a CSRF token; login, sign-up and reset are rate-limited.
 - Session cookies are HttpOnly and SameSite; secure headers via Helmet.
 - Google sign-in checks the `state` value and requires a verified Google email.
+- Shop prices always come from the database, never from the browser, and stock is checked atomically
+  when an order is placed. Admin rights are a flag set from the command line (not claimable by
+  registering a certain email), and every admin page re-checks it.
 
 ## Put it online
 
-Any Node.js host works (Render, Railway, Fly.io, a VPS). Set the same values from
-`.env` as environment variables there, and set `BASE_URL` to your real `https://` address
-(it is used in the email links, and turns on secure cookies). Keep the `data/` folder on
-a persistent disk so accounts are not lost when the server restarts.
+**Going live on a real domain (for example milo-digital.cv)? Follow [DEPLOY.md](DEPLOY.md).** It walks
+through renting a small server, pointing the domain at it, turning on https, and keeping the shop
+running. Ready-made config files are in the `deploy/` folder.
+
+Two commands matter once you are live:
+
+- `npm run backup` saves a safe copy of the database to `backups/` (works while the site is running).
+  Run it every night from cron (DEPLOY.md shows how) and download copies to your own computer.
+- `/healthz` answers `ok` when the site and database are working. Use it for uptime monitors.
+
+Any Node.js host works (Render, Railway, Fly.io, a VPS). Whatever you choose: set the same values as in
+`.env` (see `deploy/env.production.example`), set `BASE_URL` to the real `https://` address (it is used
+in email links and turns on secure cookies), set your own `ADMIN_PASSWORD`, and keep the `data/` folder
+on a persistent disk so accounts and orders are not lost when the server restarts.
 
 ## Tests
 
 ```bash
 npm test
 ```
-Runs 12 end-to-end tests covering sign-up, login, logout, password reset and Google sign-in.
+Runs end-to-end tests covering sign-up, login, logout, password reset, Google sign-in, and the whole shop
+(cart, checkout, stock, orders, admin).
 
 ## Files
 
 ```
 server.js            starts the site, reads .env
 src/app.js           all routes: register, login, logout, forgot, reset, Google
-src/views.js         HTML pages
+src/views.js         HTML pages (login, layout)
+src/shop.js          shop routes: catalog, cart, checkout, orders, admin
+src/shopViews.js     shop HTML pages
+src/shopData.js      provinces, order statuses, payment methods
+src/i18n.js          English / Khmer switching
+src/km.js            all Khmer translations
+src/admin.js         creates the starter admin account
+src/money.js         dollar and riel formatting
+src/dashboard.js     the numbers behind the admin Dashboard (read-only)
+src/adminExtra.js    routes: More, Customers, Inventory, Payments, Transactions, Delivery, Activity
+src/adminViews.js    HTML for those pages and a product's list of items
+src/settings.js      payment settings saved in the database (override .env)
+src/telegram.js      Telegram alerts: orders, top-ups, stock (the bot token comes from .env)
+src/staff.js         roles and permissions, and the check that guards every admin address
+src/staffRoutes.js   the Staff & Permissions pages (staffViews.js draws them)
+src/wallet.js        the account balance: top-up requests, ledger, spending (money rules live here)
+src/account.js       customer Account and Balance pages (accountViews.js draws them)
+src/phone.js         Cambodian phone number clean-up
+src/activity.js      the admin activity log
+scripts/             make-admin, seed and backup commands
+deploy/              server config for going live (Caddy, systemd, .env template)
+DEPLOY.md            step-by-step guide to put the site online
 src/db.js            database tables
 src/sessionStore.js  keeps logins in the database
 src/mailer.js        sends email through Gmail
 public/style.css     look and feel
+public/theme.js      light / dark button (runs before the page paints)
 test/                automated tests
 ```

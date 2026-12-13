@@ -1,0 +1,12 @@
+# Caddy gets and renews the HTTPS certificate for you. Copy this to /etc/caddy/Caddyfile
+# (see DEPLOY.md). If you use a different domain, change it in both places.
+
+milo-digital.cv {
+	encode gzip zstd
+	reverse_proxy 127.0.0.1:3000
+}
+
+# www.milo-digital.cv goes to the main address
+www.milo-digital.cv {
+	redir https://milo-digital.cv{uri} permanent
+}

@@ -8,7 +8,16 @@ const bcrypt = require('bcryptjs');
 const { openDb } = require('./db');
 const { SqliteStore } = require('./sessionStore');
 const { createMailer } = require('./mailer');
-const { layout, views } = require('./views');
+const { layout, views, safeNext } = require('./views');
+const { t, detect, runWith } = require('./i18n');
+const { registerShop } = require('./shop');
+const { normalizePhone } = require('./phone');
+const { permissionsOf } = require('./staff');
+const { createNotifier } = require('./telegram');
+const { createSettings } = require('./settings');
+const { createActivity } = require('./activity');
+const { createNotices } = require('./notices');
+const { uploadParser, MAX_PROOF } = require('./proofs');
 
 const RESET_TTL_MS = 60 * 60 * 1000; // reset links work for 1 hour
 const BCRYPT_ROUNDS = 12;
@@ -24,6 +33,12 @@ function createApp(config = {}) {
     googleClientId: config.googleClientId,
     googleClientSecret: config.googleClientSecret,
     rateLimit: config.rateLimit !== false,
+  };
+  const shop = {
+    khrRate: Number(config.khrRate) > 0 ? Math.round(Number(config.khrRate)) : 4100, // riel per US dollar
+    deliveryPhnomPenh: config.deliveryPhnomPenh ?? 150, // US cents
+    deliveryProvince: config.deliveryProvince ?? 300,
+    payments: config.payments || {}, // { aba, wing, acleda }: text shown to customers
   };
   if (!cfg.sessionSecret || cfg.sessionSecret.length < 32) {
     throw new Error('SESSION_SECRET must be set to a random string of at least 32 characters (see .env.example).');
@@ -45,18 +60,28 @@ function createApp(config = {}) {
     clearResets: db.prepare('DELETE FROM password_resets WHERE user_id = ?'),
     killSessions: db.prepare("DELETE FROM sessions WHERE json_extract(data, '$.userId') = ?"),
   };
+  const activity = createActivity(db);
   // Used so a login for an unknown email takes as long as one for a real email.
   const dummyHash = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
+
+  const notices = createNotices({ db, mailer, baseUrl: cfg.baseUrl });
 
   const app = express();
   app.disable('x-powered-by');
   if (https) app.set('trust proxy', 1);
   app.use(helmet({
     strictTransportSecurity: https,
-    contentSecurityPolicy: { directives: { upgradeInsecureRequests: https ? [] : null } },
+    contentSecurityPolicy: { directives: {
+      upgradeInsecureRequests: https ? [] : null,
+      imgSrc: ["'self'", 'data:', 'https:'], // product photos are linked by https address
+    } },
   }));
+  // For uptime monitors and host health checks. Placed before sessions so pings create no cookies.
+  app.get('/healthz', (req, res) => {
+    db.prepare('SELECT 1').get();
+    res.set('Cache-Control', 'no-store').type('text').send('ok');
+  });
   app.use(express.static(path.join(__dirname, '..', 'public')));
-  app.use(express.urlencoded({ extended: false, limit: '10kb' }));
   app.use(session({
     name: 'sid',
     secret: cfg.sessionSecret,
@@ -65,6 +90,28 @@ function createApp(config = {}) {
     saveUninitialized: false,
     cookie: { httpOnly: true, sameSite: 'lax', secure: https, maxAge: 7 * 24 * 60 * 60 * 1000 },
   }));
+
+  // Forms are small, so anything over 10 KB is refused. The one exception: a signed-in admin pasting a long
+  // list of links or codes on a product's items page or in the new-product form (up to 1000 items of 500 characters).
+  const smallForm = express.urlencoded({ extended: false, limit: '10kb' });
+  const bigForm = express.urlencoded({ extended: false, limit: '2mb' });
+  const ITEMS_PAGE = /^\/admin\/products(\/\d+\/items)?$/; // the items page, and the new-product form (it can include a pasted list)
+  app.use((req, res, next) => (req.session.adminLogin && ITEMS_PAGE.test(req.path) ? bigForm : smallForm)(req, res, next));
+
+  // Payment screenshots arrive as file uploads; only signed-in customers, only on the upload addresses.
+  app.use(uploadParser((req, res) => res.status(413).send(render(req, 'Error', views.message({
+    heading: 'That file is too big', text: t('Please go back and choose a picture smaller than {n} MB.', { n: MAX_PROOF / 1024 / 1024 }) })))));
+
+  // From here on, every request knows its language (cookie, else browser preference, else English).
+  // This sits after the body parser and session on purpose: those hand over to us from callbacks.
+  app.use((req, res, next) => runWith(detect(req), next));
+
+  app.get('/lang/:code', (req, res) => {
+    if (['en', 'km'].includes(req.params.code)) {
+      res.cookie('lang', req.params.code, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: 'lax', secure: https, path: '/' });
+    }
+    res.redirect(safeNext(String(req.query.next || '')));
+  });
 
   // Per-session CSRF token, checked on every POST.
   const csrfToken = (req) => (req.session.csrf ||= crypto.randomBytes(24).toString('hex'));
@@ -78,27 +125,42 @@ function createApp(config = {}) {
   });
 
   // Load the logged-in user for every request.
+  // Admin and customer access are kept apart: an admin account only counts inside a session that was
+  // started by signing in as that admin, and a customer account never counts as an admin.
   app.use((req, res, next) => {
-    req.user = req.session.userId ? q.userById.get(req.session.userId) : null;
-    if (req.session.userId && !req.user) delete req.session.userId;
+    let user = req.session.userId ? q.userById.get(req.session.userId) : null;
+    if (user && !!user.is_admin !== !!req.session.adminLogin) user = null; // e.g. promoted while signed in: sign in again
+    if (user && user.suspended_at) user = null; // suspended (a customer, or a staff member): signed out at once
+    if (req.session.userId && !user) { delete req.session.userId; delete req.session.adminLogin; }
+    req.user = user;
+    // Remember the language a customer reads, for the emails sent to them later.
+    if (user && !user.is_admin && user.lang !== detect(req)) db.prepare('UPDATE users SET lang = ? WHERE id = ?').run(detect(req), user.id);
     next();
   });
 
   function render(req, title, body) {
     const flash = req.session.flash;
     delete req.session.flash;
-    const user = req.user ? { ...req.user, csrf: csrfToken(req) } : null;
-    return layout({ title, body, user, flash });
+    const user = req.user ? { ...req.user, csrf: csrfToken(req), perms: permissionsOf(req.user), unread: req.user.is_admin ? 0 : notices.unread(req.user.id) } : null;
+    const cartCount = Object.values(req.session.cart || {}).reduce((n, v) => n + (Number(v) || 0), 0);
+    let path = req.method === 'GET' ? req.originalUrl : '/';
+    if (req.method !== 'GET') { // after a failed form, stay on the page the form came from
+      try { const r = new URL(req.get('referer') || ''); if (r.host === req.get('host')) path = r.pathname + r.search; } catch { /* no referer */ }
+    }
+    return layout({ title, body, user, flash, cartCount, path });
   }
   const flash = (req, type, text) => { req.session.flash = { type, text }; };
 
-  function logIn(req, user) {
+  function logIn(req, user, { admin = false } = {}) {
     return new Promise((resolve, reject) => {
       const keepFlash = req.session.flash;
+      const keepCart = req.session.cart; // a guest's cart follows them into their account
       req.session.regenerate((err) => { // new session id stops session-fixation attacks
         if (err) return reject(err);
         req.session.userId = user.id;
         if (keepFlash) req.session.flash = keepFlash;
+        if (keepCart) req.session.cart = keepCart;
+        if (admin) req.session.adminLogin = true;
         resolve();
       });
     });
@@ -109,10 +171,9 @@ function createApp(config = {}) {
         handler: (req, res) => res.status(429).send(render(req, 'Slow down',
           views.message({ heading: 'Too many attempts', text: 'Please wait 15 minutes and try again.' }))) })
     : (req, res, next) => next();
-  const guestOnly = (req, res, next) => (req.user ? res.redirect('/') : next());
+  const guestOnly = (req, res, next) => (req.user ? res.redirect(req.user.is_admin ? '/admin' : '/') : next());
 
   // ---------- Pages ----------
-  app.get('/', (req, res) => res.send(render(req, 'Home', views.home({ user: req.user }))));
 
   app.get('/register', guestOnly, (req, res) =>
     res.send(render(req, 'Create account', views.register({ csrf: csrfToken(req), google: googleEnabled }))));
@@ -122,6 +183,8 @@ function createApp(config = {}) {
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
     const confirm = String(req.body.confirm || '');
+    const phoneRaw = String(req.body.phone || '').trim();
+    const contact = String(req.body.contact || '').trim();
     const errors = [];
     if (!name) errors.push('Please enter your name.');
     if (name.length > 80) errors.push('Name is too long.');
@@ -130,36 +193,52 @@ function createApp(config = {}) {
     if (password.length < 8) errors.push('Password must be at least 8 characters.');
     if (password.length > 72) errors.push('Password must be 72 characters or fewer.');
     if (password !== confirm) errors.push('Passwords do not match.');
+    const phone = phoneRaw ? normalizePhone(phoneRaw) : null;
+    if (phoneRaw && !phone) errors.push('Please enter a valid Cambodian phone number, like 012 345 678.');
+    if (contact.length > 100) errors.push('Your contact is too long (100 characters at most).');
     if (!errors.length && q.userByEmail.get(email)) errors.push('An account with this email already exists. Try logging in.');
     if (errors.length) {
       return res.status(400).send(render(req, 'Create account',
-        views.register({ csrf: csrfToken(req), values: { name, email }, errors, google: googleEnabled })));
+        views.register({ csrf: csrfToken(req), values: { name, email, phone: phoneRaw, contact }, errors, google: googleEnabled })));
     }
     const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const { lastInsertRowid } = q.insertUser.run(email, name, hash, null, Date.now());
-    flash(req, 'success', 'Your account is ready. Welcome!');
+    if (phone || contact) db.prepare('UPDATE users SET phone = ?, contact = ? WHERE id = ?').run(phone, contact || null, Number(lastInsertRowid));
+    flash(req, 'success', t('Your account is ready. Welcome!'));
     await logIn(req, { id: Number(lastInsertRowid) });
     res.redirect('/');
   });
 
+  // One Log in page for everybody. An admin account signs in here too and lands on the Dashboard;
+  // it gets an admin-only session (no cart, no shopping), so the two kinds of access still never mix.
   app.get('/login', guestOnly, (req, res) =>
     res.send(render(req, 'Log in', views.login({ csrf: csrfToken(req), google: googleEnabled }))));
 
-  app.post('/login', limiter(10), guestOnly, async (req, res) => {
+  const signIn = async (req, res) => {
     const email = String(req.body.email || '').trim().toLowerCase();
     const password = String(req.body.password || '');
     const user = q.userByEmail.get(email);
     const ok = await bcrypt.compare(password, user?.password_hash || dummyHash);
+    const fail = (status, error) => res.status(status).send(render(req, 'Log in',
+      views.login({ csrf: csrfToken(req), values: { email }, errors: [error], google: googleEnabled })));
     if (!user || !user.password_hash || !ok) {
-      const errors = [user && !user.password_hash
+      return fail(401, user && !user.password_hash
         ? 'This account uses Google sign-in. Click "Continue with Google", or reset your password to add one.'
-        : 'Email or password is incorrect.'];
-      return res.status(401).send(render(req, 'Log in',
-        views.login({ csrf: csrfToken(req), values: { email }, errors, google: googleEnabled })));
+        : 'Email or password is incorrect.');
+    }
+    if (user.suspended_at) return fail(403, 'This account has been suspended. Please contact the shop.');
+    if (user.is_admin) {
+      await logIn(req, user, { admin: true });
+      activity.log(user.id, 'admin.login', {});
+      return res.redirect('/admin');
     }
     await logIn(req, user);
     res.redirect('/');
-  });
+  };
+  app.post('/login', limiter(10), signIn);
+  // The old admin address keeps working: the page now sends you to the shared Log in page, and a form posted there still signs in.
+  app.get('/admin/login', (req, res) => res.redirect(req.user?.is_admin ? '/admin' : '/login'));
+  app.post('/admin/login', limiter(10), signIn);
 
   app.post('/logout', (req, res, next) => {
     req.session.destroy((err) => {
@@ -186,15 +265,16 @@ function createApp(config = {}) {
       q.insertReset.run(user.id, sha256(token), Date.now() + RESET_TTL_MS);
       const link = `${cfg.baseUrl}/reset/${token}`;
       try {
+        const hi = t('Hi {name},', { name: user.name });
+        const ask = t('Someone asked to reset the password for your account.');
+        const open = t('Open this link within 1 hour to choose a new password:');
+        const ignore = t("If this wasn't you, you can ignore this email; your password won't change.");
         await mailer.send({
           to: user.email,
-          subject: 'Reset your password',
-          text: `Hi ${user.name},\n\nSomeone asked to reset the password for your account.\n` +
-            `Open this link within 1 hour to choose a new password:\n\n${link}\n\n` +
-            `If this wasn't you, you can ignore this email; your password won't change.`,
-          html: `<p>Hi ${escHtml(user.name)},</p><p>Someone asked to reset the password for your account.</p>` +
-            `<p><a href="${link}">Choose a new password</a> (works for 1 hour)</p>` +
-            `<p>If this wasn't you, you can ignore this email; your password won't change.</p>`,
+          subject: t('Reset your password'),
+          text: `${hi}\n\n${ask}\n${open}\n\n${link}\n\n${ignore}`,
+          html: `<p>${escHtml(hi)}</p><p>${ask}</p>` +
+            `<p><a href="${link}">${t('Choose a new password')}</a> (${t('works for 1 hour')})</p><p>${ignore}</p>`,
         });
       } catch (err) {
         console.error('Could not send reset email:', err.message);
@@ -226,7 +306,7 @@ function createApp(config = {}) {
     q.setPassword.run(await bcrypt.hash(password, BCRYPT_ROUNDS), reset.user_id);
     q.clearResets.run(reset.user_id);
     q.killSessions.run(reset.user_id); // log out everywhere else
-    flash(req, 'success', 'Password changed. You can log in with your new password.');
+    flash(req, 'success', t('Password changed. You can log in with your new password.'));
     res.redirect('/login');
   });
 
@@ -243,7 +323,7 @@ function createApp(config = {}) {
     });
 
     app.get('/auth/google/callback', async (req, res) => {
-      const fail = (text) => { flash(req, 'error', text); res.redirect('/login'); };
+      const fail = (text) => { flash(req, 'error', t(text)); res.redirect('/login'); };
       const expected = req.session.oauthState;
       delete req.session.oauthState;
       if (!expected || req.query.state !== expected) return fail('Google sign-in expired. Please try again.');
@@ -267,6 +347,8 @@ function createApp(config = {}) {
         if (!info.sub || !info.email || !info.email_verified) return fail('Your Google email is not verified.');
         const email = info.email.toLowerCase();
         let user = q.userByGoogle.get(info.sub) || q.userByEmail.get(email);
+        if (user?.is_admin) return fail('Admin accounts cannot sign in with Google. Please log in with your email and password.');
+        if (user?.suspended_at) return fail('This account has been suspended. Please contact the shop.');
         if (user && !user.google_id) q.linkGoogle.run(info.sub, user.id);
         if (!user) {
           const { lastInsertRowid } = q.insertUser.run(email, info.name || email.split('@')[0], null, info.sub, Date.now());
@@ -281,13 +363,21 @@ function createApp(config = {}) {
     });
   }
 
+  const notifier = createNotifier({ db, settings: createSettings(db, shop.payments), telegram: config.telegram, baseUrl: cfg.baseUrl,
+    log: (m) => console.error(m) });
+  registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, bakong: { token: config.bakongToken, apiBase: config.bakongApi } });
+
   app.use((req, res) => res.status(404).send(render(req, 'Not found', views.message({ heading: 'Page not found', text: "That page doesn't exist." }))));
   app.use((err, req, res, _next) => {
+    if (err.type === 'entity.too.large') { // a form bigger than allowed
+      return res.status(413).send(layout({ title: 'Error',
+        body: views.message({ heading: 'Too much data', text: 'That is too much to send at once. Please send less and try again.' }) }));
+    }
     console.error(err);
     res.status(500).send(layout({ title: 'Error', body: views.message({ heading: 'Something went wrong', text: 'Please try again.' }) }));
   });
 
-  return { app, db, mailer };
+  return { app, db, mailer, notifier, expireUnpaid: app.locals.expireUnpaid, checkKhqr: app.locals.checkKhqr };
 }
 
 function escHtml(s) {

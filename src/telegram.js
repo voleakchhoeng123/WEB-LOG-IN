@@ -1,0 +1,230 @@
+// Telegram alerts for the shop owner. The bot token and chat id come from .env (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID) and are
+// never stored in the database or shown on a page. Messages contain order numbers, product names, amounts and stock counts
+// only: no customer data (no name, phone, address or payment reference).
+//
+// New orders and top-up requests are put in a queue (the telegram_queue table) and removed once Telegram has accepted
+// them, so a short outage or a restart does not lose them. Anything still unsent after a day is dropped.
+//
+// Stock alerts: when a product falls to the low level (5 left by default) one message is sent; when it runs out, one more.
+// It is not repeated while the stock stays at that level, and it starts over once the product is restocked above the level.
+
+const { usd } = require('./money');
+const { orderNo } = require('./numbering');
+const { PAYMENT_LABEL } = require('./shopData');
+
+const BRAND = 'SELLING KH';
+const QUEUE_TTL = 24 * 60 * 60 * 1000;
+const MAX_MESSAGE = 3800;            // Telegram refuses messages over 4096 characters
+const MAX_LINES = 8;                 // products listed per order
+const DEFAULT_THRESHOLD = 5;
+const RETRY_AFTER = 5 * 60 * 1000;   // after a failed send, wait this long before trying again
+
+// Telegram buttons need an address on the internet: not localhost, not a bare IP address.
+const isPublicUrl = (u) => {
+  try {
+    const url = new URL(String(u || ''));
+    return ['http:', 'https:'].includes(url.protocol) && /\.[a-z]{2,}$/i.test(url.hostname) && !/(^|\.)localhost$/i.test(url.hostname);
+  } catch { return false; }
+};
+const html = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const nameOf = (p) => (p.name_km && p.name_km.trim() !== p.name.trim() ? `${p.name} (${p.name_km})` : p.name);
+
+function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () => {} }) {
+  const token = String(telegram.token || '').trim();
+  const chatId = String(telegram.chatId || '').trim();
+  const apiBase = String(telegram.apiBase || 'https://api.telegram.org').replace(/\/$/, '');
+  const configured = !!(token && chatId);
+
+  let last = null;        // { kind, ok, error, at } for the Notifications page
+  let retryAt = 0;
+  let running = false; let again = false;
+  let timer = null;
+
+  const clean = (msg) => String(msg || '').split(token).join('***'); // the token must never end up in a log or on a page
+  // Cambodia time, like 2026-11-07 01:25 PM.
+  const stamp = (ms = Date.now()) => {
+    const d = new Date(ms + 7 * 3600 * 1000);
+    const h = d.getUTCHours(); const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(h % 12 || 12)}:${pad(d.getUTCMinutes())} ${h < 12 ? 'AM' : 'PM'}`;
+  };
+  // The 🛒 BUY NOW button under a product message. Telegram only accepts real web addresses, so it appears once
+  // the shop is online with https (BASE_URL); on a computer (localhost) the message goes without it.
+  // The address customers open: the one saved on the Notifications page, else BASE_URL when it is a public address.
+  const shopUrl = () => (settings.notifications().shopUrl || (isPublicUrl(baseUrl) ? baseUrl : '')).replace(/\/$/, '');
+  const buyButton = (productId) => (shopUrl() ? { inline_keyboard: [[{ text: '🛒 BUY NOW', url: `${shopUrl()}/shop/${productId}` }]] } : null);
+  // One product message in the shop's format: a title, the lines, then the time.
+  // Without a public address there is no button; the message then carries a BUY NOW link in its text instead
+  // (Telegram accepts that even for localhost; it opens on the computer the shop runs on).
+  const card = (icon, title, lines, productId = null) => `${icon} <b>${title}</b>\n\n${lines.map(([k, v]) => `${k}: ${html(v)}`).join('\n')}\n\n⏰ ${stamp()}`
+    + (productId && !shopUrl() && /^https?:\/\//.test(baseUrl) ? `\n\n<a href="${html(baseUrl.replace(/\/$/, ''))}/shop/${productId}">🛒 BUY NOW</a>` : '');
+  const money = (cents) => `${(cents / 100).toFixed(2)} USD`;
+
+  const link = (path, label) => (/^https:\/\//.test(baseUrl) ? `\n<a href="${html(baseUrl.replace(/\/$/, ''))}${path}">${html(label)}</a>` : '');
+
+  // Sends one message. Never throws: returns { ok, error }.
+  async function send(text, kind = 'stock', markup = null) {
+    if (!configured) return { ok: false, error: 'Telegram is not set up.' };
+    let result;
+    try {
+      const res = await fetch(`${apiBase}/bot${token}/sendMessage`, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(markup && { reply_markup: markup }) }),
+        signal: AbortSignal.timeout(8000),
+      });
+      const body = await res.json().catch(() => ({}));
+      result = res.ok && body.ok ? { ok: true } : { ok: false, error: clean(body.description || `Telegram answered ${res.status}`) };
+    } catch (err) {
+      result = { ok: false, error: clean(err.name === 'TimeoutError' ? 'Telegram did not answer in time.' : `Could not reach Telegram (${err.cause?.code || err.message})`) };
+    }
+    last = { kind, ok: result.ok, error: result.error || '', at: Date.now() };
+    if (result.ok) retryAt = 0; // a working Telegram clears any waiting period after an earlier failure
+    if (!result.ok) log(`Telegram message failed: ${result.error}`);
+    return result;
+  }
+
+  const levelOf = (p, threshold) => (!p.active ? null : p.stock <= 0 ? 'out' : p.stock <= threshold ? 'low' : null);
+  const lineOf = (p) => (p.stock <= 0 ? `• <b>${html(nameOf(p))}</b>: OUT OF STOCK` : `• <b>${html(nameOf(p))}</b>: only ${p.stock} left`);
+
+  // ---------- new orders and top-up requests ----------
+  const wanted = (kind, cfg) => (kind.startsWith('topup') ? cfg.topups : kind === 'restock' ? cfg.restock : kind === 'price' ? cfg.price : cfg.orders);
+  function queue(kind, refId, detail = {}) {
+    if (!configured || !wanted(kind, settings.notifications())) return;
+    db.prepare('INSERT INTO telegram_queue (kind, ref_id, detail, created_at) VALUES (?, ?, ?, ?)').run(kind, Number(refId), JSON.stringify(detail), Date.now());
+  }
+  const payName = (m) => PAYMENT_LABEL[m] || m;
+
+  // The text for one queued entry, or null if there is nothing left to say (turned off, or already dealt with).
+  function messageFor(row, cfg) {
+    if (!wanted(row.kind, cfg)) return null;
+    if (row.kind === 'restock' || row.kind === 'price') { // product messages: each one on its own, with a BUY NOW button
+      const p = db.prepare('SELECT id, name, name_km, stock, active FROM products WHERE id = ?').get(row.ref_id);
+      let d = {}; try { d = JSON.parse(row.detail || '{}'); } catch { /* keep empty */ }
+      if (!p) return null;
+      const markup = p.active ? buyButton(p.id) : null;
+      if (row.kind === 'price') {
+        const diff = d.new - d.old;
+        return { single: true, markup, text: card('💰', 'PRICE UPDATED', [['Product', nameOf(p)], ['Old Price', money(d.old)], ['New Price', money(d.new)],
+          diff < 0 ? ['You Save', money(-diff)] : ['Change', `+${money(diff)}`]], p.active ? p.id : null) };
+      }
+      return { single: true, markup, text: card('📦', 'STOCK UPDATED', [['Product', nameOf(p)], ['Added', `+${Number(d.n) || 0}`],
+        ['Previous Stock', String(d.old ?? '')], ['New Stock', String(d.new ?? '')], ['Available', String(p.stock)]], p.active ? p.id : null) };
+    }
+    const hasProof = (column) => !!db.prepare(`SELECT 1 FROM payment_proofs WHERE ${column} = ?`).get(row.ref_id);
+    if (row.kind === 'topupproof') {
+      const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
+      if (!r || r.status !== 'pending') return null;
+      return `📎 <b>Screenshot for top-up request #${r.id}</b> (${usd(r.amount_cents)}). Check it, then approve.${link('/admin/payments', 'Open Payments')}`;
+    }
+    if (row.kind === 'topup') {
+      const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
+      if (!r || r.status !== 'pending') return null;
+      return `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\nPaid with ${html(payName(r.method))}. Check the money arrived, then approve.${hasProof('topup_id') ? ' 📎 Screenshot attached.' : ''}${link('/admin/payments', 'Open Payments')}`;
+    }
+    const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.ref_id);
+    if (!o) return null;
+    const open = link(`/orders/${o.id}`, 'Open the order');
+    if (row.kind === 'paid') {
+      return `✅ <b>Order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}) was paid by KHQR. Bakong confirmed it.${open}`;
+    }
+    if (row.kind === 'expired') {
+      return `⌛ <b>Order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}) was cancelled: not paid in time. Its stock is back on sale.\nIf the customer did pay, please contact them.${open}`;
+    }
+    if (o.status === 'cancelled') return null;
+    if (row.kind === 'proof') {
+      return o.status === 'pending' ? `📎 <b>Payment screenshot for order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}). Check your account, then mark it paid.${open}` : null;
+    }
+    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
+    const lines = items.slice(0, MAX_LINES).map((i) => `• ${html(nameOf(i))} × ${i.qty}`);
+    if (items.length > MAX_LINES) lines.push(`• and ${items.length - MAX_LINES} more`);
+    const state = o.status !== 'pending' ? 'PAID' : o.payment_method === 'cod' ? 'collect on delivery' : 'waiting for payment';
+    return `🛒 <b>New order ${html(orderNo(o.id))}</b>: ${usd(o.total_cents)}\n${lines.join('\n')}\n${html(payName(o.payment_method))} · ${state}${open}`;
+  }
+
+  async function drain() {
+    db.prepare('DELETE FROM telegram_queue WHERE created_at < ?').run(Date.now() - QUEUE_TTL);
+    const drop = db.prepare('DELETE FROM telegram_queue WHERE id = ?');
+    while (Date.now() >= retryAt) {
+      const rows = db.prepare('SELECT * FROM telegram_queue ORDER BY id LIMIT 20').all();
+      if (!rows.length) return;
+      const cfg = settings.notifications();
+      const parts = []; const ids = []; let size = 0;
+      const first = messageFor(rows[0], cfg);
+      if (first && first.single) { // a product message goes alone, with its button
+        if (!(await send(first.text, 'product', first.markup)).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
+        drop.run(rows[0].id);
+        continue;
+      }
+      for (const row of rows) { // several waiting entries go out together, as long as they fit in one message
+        const part = row === rows[0] ? first : messageFor(row, cfg);
+        if (part && part.single) break; // sent on its own next time round
+        if (part && parts.length && size + part.length > MAX_MESSAGE) break;
+        ids.push(row.id);
+        if (part) { parts.push(part); size += part.length + 2; }
+      }
+      if (parts.length && !(await send(parts.join('\n\n'), 'order')).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
+      for (const id of ids) drop.run(id);
+    }
+  }
+
+  // Sends what is queued, then looks at every product and sends one message for everything that just became low or out.
+  let current = Promise.resolve();
+  const scan = () => {
+    if (running) { again = true; return current; }
+    current = scanNow();
+    return current;
+  };
+  async function scanNow() {
+    const cfg = settings.notifications();
+    if (!configured) return;
+    running = true;
+    try {
+      await drain();
+      if (!cfg.enabled) return; // stock alerts off (orders and top-ups have their own switches)
+      const rows = db.prepare(`SELECT p.id, p.name, p.name_km, p.stock, p.active, a.level AS prev FROM products p
+        LEFT JOIN stock_alerts a ON a.product_id = p.id WHERE (p.active = 1 AND p.stock <= ?) OR a.product_id IS NOT NULL`).all(cfg.threshold);
+      const fresh = [];
+      for (const p of rows) {
+        const level = levelOf(p, cfg.threshold);
+        if (!level) db.prepare('DELETE FROM stock_alerts WHERE product_id = ?').run(p.id);            // restocked or hidden: start over
+        else if (!p.prev || (p.prev === 'low' && level === 'out')) fresh.push({ ...p, level });       // newly low, or low -> out
+        else if (p.prev === 'out' && level === 'low') db.prepare("UPDATE stock_alerts SET level = 'low' WHERE product_id = ?").run(p.id); // partly restocked: no message
+      }
+      fresh.sort((a, b) => (a.level === 'out' ? 0 : 1) - (b.level === 'out' ? 0 : 1) || a.stock - b.stock);
+      const put = db.prepare(`INSERT INTO stock_alerts (product_id, level, notified_at) VALUES (?, ?, ?)
+        ON CONFLICT(product_id) DO UPDATE SET level = excluded.level, notified_at = excluded.notified_at`);
+      for (const p of fresh) { // one message per product, like the other product messages
+        if (Date.now() < retryAt) break;
+        const r = await send(card('🚨', 'LOW STOCK ALERT', [['Product', nameOf(p)], ['Available', String(Math.max(0, p.stock))]], p.stock > 0 ? p.id : null), 'stock', p.stock > 0 ? buyButton(p.id) : null);
+        if (r.ok) put.run(p.id, p.level, Date.now());
+        else { retryAt = Date.now() + RETRY_AFTER; break; }   // not marked as sent, so it is tried again later
+      }
+    } catch (err) {
+      log(`Telegram check failed: ${clean(err.message)}`);
+    } finally {
+      running = false;
+      if (again) { again = false; current = scanNow(); }
+    }
+  }
+  // Resolves once no check is running (used by tests, and by a clean shutdown).
+  const idle = async () => { let p; do { p = current; await p; } while (running || p !== current); };
+
+  const testMessage = () => send(`✅ <b>${BRAND}</b>: Telegram alerts are working.`, 'test');
+
+  // Everything low or out right now, sent on request (does not change what counts as "already alerted").
+  async function report() {
+    const cfg = settings.notifications();
+    const rows = db.prepare('SELECT id, name, name_km, stock, active FROM products WHERE active = 1 AND stock <= ? ORDER BY stock, id').all(cfg.threshold);
+    const text = rows.length
+      ? `📋 <b>Low-stock report · ${BRAND}</b>\n${rows.map(lineOf).join('\n')}${link('/admin/inventory', 'Open Inventory')}`
+      : `📋 <b>${BRAND}</b>: every product has more than ${cfg.threshold} in stock.`;
+    return { ...(await send(text, 'report')), count: rows.length };
+  }
+
+  // The scan also runs once a minute, so stock that ran low by itself (an item expiring) is noticed too.
+  const start = () => { if (configured && !timer) { timer = setInterval(scan, 60 * 1000); timer.unref(); } };
+  const stop = () => { if (timer) clearInterval(timer); timer = null; };
+
+  return { configured, chatId, queue, scan, idle, send, testMessage, report, start, stop, last: () => last, DEFAULT_THRESHOLD };
+}
+
+module.exports = { createNotifier, DEFAULT_THRESHOLD, isPublicUrl };

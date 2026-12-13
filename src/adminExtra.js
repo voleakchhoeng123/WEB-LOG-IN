@@ -1,0 +1,316 @@
+// The admin pages behind the bottom menu beyond Dashboard / Orders / Products:
+// More, Customers, Digital Inventory, Payments, Transactions, Delivery and Activity Logs.
+const { t } = require('./i18n');
+const { usd, parseUsd } = require('./money');
+const { MAX_BALANCE } = require('./wallet');
+const { PAYMENT_ORDER, PAYMENT_LABEL } = require('./shopData');
+const { GROUPS } = require('./activity');
+const { adminViews: av } = require('./adminViews');
+const numbering = require('./numbering');
+const { can, permissionsOf } = require('./staff');
+const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
+
+const LOW = 5;
+const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
+
+function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, khqrAuto = false }) {
+  const one = (sql, ...a) => db.prepare(sql).get(...a);
+  const all = (sql, ...a) => db.prepare(sql).all(...a);
+  const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`; // % and _ typed by the admin are just letters
+
+  app.get('/admin/more', requireAdmin, (req, res) => res.send(render(req, 'More', av.more({ user: req.user, csrf: csrfToken(req), perms: permissionsOf(req.user) }))));
+
+  // ---------- Customers ----------
+  // Each status filter is a FIXED piece of SQL; only the search words are bound as values.
+  const CUSTOMER_SQL = {
+    active: 'u.suspended_at IS NULL',
+    suspended: 'u.suspended_at IS NOT NULL',
+    buyers: 'EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)',
+    new: 'NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id)',
+  };
+
+  app.get('/admin/customers', requireAdmin, (req, res) => {
+    const filters = { q: text(req.query.q).slice(0, 80), status: Object.hasOwn(CUSTOMER_SQL, text(req.query.status)) ? text(req.query.status) : '' };
+    const where = ['u.is_admin = 0']; const params = [];
+    if (filters.q) { where.push("(u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')"); params.push(like(filters.q), like(filters.q)); }
+    if (filters.status) where.push(CUSTOMER_SQL[filters.status]);
+    const customers = all(`SELECT u.id, u.name, u.email, u.created_at, u.suspended_at, u.balance_cents,
+      (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders,
+      (SELECT COALESCE(SUM(o.total_cents), 0) FROM orders o WHERE o.user_id = u.id AND o.status IN ${SALES}) AS spent,
+      (SELECT MAX(o.created_at) FROM orders o WHERE o.user_id = u.id) AS last_order
+      FROM users u WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT 300`, ...params);
+    const total = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0').n;
+    res.send(render(req, 'Customers', av.customers({ customers, filters, total })));
+  });
+
+  const findCustomer = (req, res) => {
+    const u = toId(req.params.id) && one('SELECT * FROM users WHERE id = ? AND is_admin = 0', toId(req.params.id));
+    if (!u) notFound(req, res);
+    return u || null;
+  };
+
+  app.get('/admin/customers/:id', requireAdmin, (req, res) => {
+    const u = findCustomer(req, res);
+    if (!u) return;
+    const orders = all('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100', u.id);
+    const requests = wallet.requestsOf(u.id, 10);
+    const ledger = wallet.history(u.id, 30);
+    const stats = one(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status IN ${SALES} THEN total_cents ELSE 0 END), 0) AS spent,
+      MAX(created_at) AS last FROM orders WHERE user_id = ?`, u.id);
+    res.send(render(req, u.name, av.customer({ u, orders, stats, requests, ledger, csrf: csrfToken(req), errors: [], canBalance: can(req.user, 'balance') })));
+  });
+
+  // Suspending takes effect at once: the session loader treats a suspended account as signed out.
+  app.post('/admin/customers/:id/suspend', requireAdmin, (req, res) => {
+    const u = findCustomer(req, res);
+    if (!u) return;
+    if (!u.suspended_at) {
+      tx(() => {
+        db.prepare('UPDATE users SET suspended_at = ? WHERE id = ? AND is_admin = 0').run(Date.now(), u.id);
+        db.prepare("DELETE FROM sessions WHERE json_extract(data, '$.userId') = ?").run(u.id);
+      });
+      activity.log(req.user.id, 'customer.suspended', { email: u.email });
+      flash(req, 'success', t('{email} is suspended and can no longer sign in.', { email: u.email }));
+    }
+    res.redirect(`/admin/customers/${u.id}`);
+  });
+
+  app.post('/admin/customers/:id/reactivate', requireAdmin, (req, res) => {
+    const u = findCustomer(req, res);
+    if (!u) return;
+    if (u.suspended_at) {
+      db.prepare('UPDATE users SET suspended_at = NULL WHERE id = ? AND is_admin = 0').run(u.id);
+      activity.log(req.user.id, 'customer.reactivated', { email: u.email });
+      flash(req, 'success', t('{email} can sign in again.', { email: u.email }));
+    }
+    res.redirect(`/admin/customers/${u.id}`);
+  });
+
+  // Change a customer's balance by hand (a refund, a gift, a correction). A note is required, and it is logged.
+  app.post('/admin/customers/:id/balance', requireAdmin, (req, res) => {
+    const u = findCustomer(req, res);
+    if (!u) return;
+    const back = `/admin/customers/${u.id}`;
+    const amount = parseUsd(text(req.body.amount));
+    const note = text(req.body.note);
+    const debit = text(req.body.type) === 'debit';
+    if (!amount || amount < 1 || amount > MAX_BALANCE) { flash(req, 'error', t('Please enter an amount greater than 0, like 5.00.')); return res.redirect(back); }
+    if (note.length < 3 || note.length > 120) { flash(req, 'error', t('Please write a short note (3–120 characters) saying why.')); return res.redirect(back); }
+    let after = null;
+    tx(() => { after = wallet.move(u.id, debit ? -amount : amount, 'adjust', { ref: note, adminId: req.user.id }); });
+    if (after === null) { flash(req, 'error', t('The balance cannot go below $0.00 or over {max}.', { max: usd(MAX_BALANCE) })); return res.redirect(back); }
+    activity.log(req.user.id, 'wallet.adjusted', { email: u.email, amount: `${debit ? '−' : '+'}${usd(amount)}`, note });
+    flash(req, 'success', t('Balance updated. {email} now has {balance}.', { email: u.email, balance: usd(after) }));
+    res.redirect(back);
+  });
+
+  // ---------- Top-up requests (approve or reject) ----------
+  const topupDone = (req, res, result, request, verb) => {
+    if (result.error === 'gone') flash(req, 'error', t('That top-up request no longer exists.'));
+    else if (result.error === 'decided') flash(req, 'error', t('That top-up request was already decided.'));
+    else if (result.error === 'limit') flash(req, 'error', t('Approving it would take the balance over {max}. Nothing was changed.', { max: usd(MAX_BALANCE) }));
+    else {
+      activity.log(req.user.id, verb === 'approved' ? 'topup.approved' : 'topup.rejected', { email: request.email,
+        amount: usd(request.amount_cents) + (verb === 'approved' && result.bonus ? ` (+${usd(result.bonus)} bonus)` : '') });
+      flash(req, 'success', verb === 'approved'
+        ? t('Approved. {email} now has {balance}.', { email: request.email, balance: usd(result.balance) })
+        : t('Rejected the top-up request of {email}.', { email: request.email }));
+    }
+    res.redirect('/admin/payments#topups');
+  };
+  app.post('/admin/topups/:id/approve', requireAdmin, (req, res) => {
+    const id = toId(req.params.id);
+    if (!id) return notFound(req, res);
+    let result;
+    try { tx(() => { result = wallet.approve(id, req.user.id); }); } catch (err) {
+      if (err.code !== 'LIMIT') throw err;
+      result = { error: 'limit' };
+    }
+    if (result.ok) { const r = result.request; notices.add(r.user_id, 'topup.approved', r.id, { cents: r.amount_cents + wallet.bonusFor(r.amount_cents, r.bonus_bp) }); }
+    topupDone(req, res, result, result.request, 'approved');
+  });
+  app.post('/admin/topups/:id/reject', requireAdmin, (req, res) => {
+    const id = toId(req.params.id);
+    if (!id) return notFound(req, res);
+    let result;
+    tx(() => { result = wallet.reject(id, req.user.id, text(req.body.note)); });
+    if (result.ok) notices.add(result.request.user_id, 'topup.rejected', result.request.id, { cents: result.request.amount_cents, note: text(req.body.note).slice(0, 200) });
+    topupDone(req, res, result, result.request, 'rejected');
+  });
+
+  // ---------- Digital inventory ----------
+  app.get('/admin/inventory', requireAdmin, (req, res) => {
+    const now = Date.now();
+    const filter = ['attention', 'expiring'].includes(req.query.show) ? req.query.show : '';
+    const rows = all(`SELECT p.id, p.name, p.name_km, p.active, p.delivery_mode, p.stock, COUNT(si.id) AS total,
+      COALESCE(SUM(si.id IS NOT NULL AND si.order_id IS NULL AND si.expired_at IS NULL), 0) AS free, -- a product with no items has one empty joined row: it is not an item
+      COALESCE(SUM(si.order_id IS NOT NULL AND o.status = 'pending'), 0) AS reserved,
+      COALESCE(SUM(si.order_id IS NOT NULL AND o.status != 'pending'), 0) AS sold,
+      COALESCE(SUM(si.order_id IS NULL AND si.expired_at IS NOT NULL), 0) AS expired,
+      COALESCE(SUM(si.order_id IS NULL AND si.expired_at IS NULL AND si.expires_at IS NOT NULL AND si.expires_at <= ?), 0) AS soon
+      FROM products p LEFT JOIN stock_items si ON si.product_id = p.id LEFT JOIN orders o ON o.id = si.order_id
+      WHERE p.is_digital = 1 GROUP BY p.id ORDER BY p.id DESC`, now + 7 * DAY)
+      .map((r) => ({ ...r, available: r.delivery_mode === 'items' ? r.free : r.stock }));
+    const sum = (k) => rows.reduce((n, r) => n + r[k], 0);
+    const counts = { products: rows.length, available: sum('available'), reserved: sum('reserved'), sold: sum('sold'), expired: sum('expired') };
+    const shown = rows.filter((r) => (filter === 'attention' ? r.available <= LOW : filter === 'expiring' ? r.expired > 0 || r.soon > 0 : true));
+    const recent = all(`SELECT si.*, p.name, p.name_km, o.status AS order_status, u.name AS customer FROM stock_items si
+      JOIN products p ON p.id = si.product_id JOIN orders o ON o.id = si.order_id JOIN users u ON u.id = o.user_id
+      ORDER BY si.assigned_at DESC, si.id DESC LIMIT 10`);
+    res.send(render(req, 'Digital Inventory', av.inventory({ rows: shown, filter, counts, recent, soon: sum('soon') })));
+  });
+
+  // ---------- Payments ----------
+  function monitor() {
+    const found = all(`SELECT payment_method AS method,
+      COALESCE(SUM(status IN ${SALES}), 0) AS orders,
+      COALESCE(SUM(CASE WHEN status IN ${SALES} THEN total_cents ELSE 0 END), 0) AS cents,
+      COALESCE(SUM(CASE WHEN status IN ${SALES} THEN fee_cents ELSE 0 END), 0) AS fees,
+      COALESCE(SUM(status = 'pending'), 0) AS waiting,
+      COALESCE(SUM(CASE WHEN status = 'pending' THEN total_cents ELSE 0 END), 0) AS waitingCents
+      FROM orders WHERE created_at >= ? GROUP BY payment_method`, Date.now() - 30 * DAY);
+    const by = new Map(found.map((r) => [r.method, r]));
+    const rows = ALL_METHODS.filter((m) => PAYMENT_ORDER.includes(m) || by.has(m)).map((m) => by.get(m) || { method: m });
+    const total = { orders: 0, cents: 0, fees: 0, waiting: 0, waitingCents: 0 };
+    for (const r of rows) for (const k of Object.keys(total)) total[k] += r[k] || 0;
+    return { rows, total };
+  }
+
+  const pendingTopups = () => wallet.pending().map((r) => ({ ...r, proof: proofs.ofTopup(r.id) }));
+
+  app.get('/admin/payments', requireAdmin, (req, res) =>
+    res.send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), auto: khqrAuto } }))));
+
+  app.post('/admin/payments/khqr', requireAdmin, (req, res) => {
+    const result = settings.saveKhqr(req.body);
+    if (result.errors) {
+      return res.status(400).send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req),
+        topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...result.values, auto: khqrAuto }, khqrErrors: result.errors.map((e) => t(e)) })));
+    }
+    if (result.changed) activity.log(req.user.id, 'khqr.settings', { state: result.khqr.enabled ? `on, ${result.khqr.accountId}` : 'off' });
+    flash(req, 'success', t('Saved.'));
+    res.redirect('/admin/payments#khqr');
+  });
+
+  app.post('/admin/payments/expiry', requireAdmin, (req, res) => {
+    const result = settings.saveOrderExpiry(req.body);
+    if (result.errors) {
+      return res.status(400).send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req),
+        topups: pendingTopups(), khqr: { ...settings.khqr(), auto: khqrAuto }, expiry: result.values, expiryErrors: result.errors.map((e) => t(e)) })));
+    }
+    if (result.changed) activity.log(req.user.id, 'orders.expiry', { state: result.expiry.enabled ? `on, ${result.expiry.hours} h` : 'off' });
+    flash(req, 'success', t('Saved.'));
+    res.redirect('/admin/payments');
+  });
+
+  app.post('/admin/payments', requireAdmin, (req, res) => {
+    const result = settings.savePayments(req.body);
+    if (result.errors) {
+      const errors = result.errors.map((e) => t(e.key, e.method ? { method: t(PAYMENT_LABEL[e.method]) } : undefined));
+      return res.status(400).send(render(req, 'Payments', av.payments({
+        cfg: settings.payments(), values: result.values, errors, monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), auto: khqrAuto } })));
+    }
+    if (result.changed.length) activity.log(req.user.id, 'payment.settings', { methods: result.changed });
+    flash(req, 'success', t('Payment settings saved.'));
+    res.redirect('/admin/payments');
+  });
+
+  // ---------- Notifications: Telegram alerts ----------
+  const notifyPage = (req, res, extra = {}, status = 200) => {
+    const alerted = all(`SELECT p.id, p.name, p.name_km, p.stock, a.level, a.notified_at FROM stock_alerts a JOIN products p ON p.id = a.product_id ORDER BY a.notified_at DESC LIMIT 20`);
+    res.status(status).send(render(req, 'Notifications', av.notifications({
+      configured: notifier.configured, chatId: notifier.chatId, cfg: settings.notifications(), last: notifier.last(), alerted, csrf: csrfToken(req), ...extra })));
+  };
+  app.get('/admin/notifications', requireAdmin, (req, res) => notifyPage(req, res));
+
+  app.post('/admin/notifications', requireAdmin, (req, res) => {
+    const before = settings.notifications();
+    const r = settings.saveNotifications(req.body);
+    if (r.errors) return notifyPage(req, res, { cfg: before, values: r.values, errors: r.errors }, 400);
+    const after = settings.notifications();
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      const on = (v) => (v ? 'on' : 'off');
+      activity.log(req.user.id, 'notify.settings', { state: `stock ${after.enabled ? `on, low at ${after.threshold}` : 'off'}; orders ${on(after.orders)}; top-ups ${on(after.topups)}; stock added ${on(after.restock)}; price ${on(after.price)}` });
+    }
+    flash(req, 'success', t('Saved.'));
+    notifier.scan(); // a new level may already apply to some products
+    res.redirect('/admin/notifications');
+  });
+
+  app.post('/admin/notifications/test', requireAdmin, async (req, res) => {
+    if (!notifier.configured) { flash(req, 'error', t('Telegram is not set up yet. Follow the steps on this page.')); return res.redirect('/admin/notifications'); }
+    const r = await notifier.testMessage();
+    flash(req, r.ok ? 'success' : 'error', r.ok ? t('Test message sent. Look in your Telegram chat.') : t('Telegram refused the message: {error}', { error: r.error }));
+    res.redirect('/admin/notifications');
+  });
+
+  app.post('/admin/notifications/report', requireAdmin, async (req, res) => {
+    if (!notifier.configured) { flash(req, 'error', t('Telegram is not set up yet. Follow the steps on this page.')); return res.redirect('/admin/notifications'); }
+    const r = await notifier.report();
+    flash(req, r.ok ? 'success' : 'error', r.ok ? t('Report sent: {n} products are low or out.', { n: r.count }) : t('Telegram refused the message: {error}', { error: r.error }));
+    res.redirect('/admin/notifications');
+  });
+
+  // ---------- Promotions: the lifetime top-up bonus ----------
+  app.get('/admin/promotions', requireAdmin, (req, res) =>
+    res.send(render(req, 'Promotions & Coupons', av.promotions({ bonus: settings.topupBonus(), csrf: csrfToken(req) }))));
+
+  app.post('/admin/promotions', requireAdmin, (req, res) => {
+    const r = settings.saveTopupBonus(req.body);
+    if (r.errors) {
+      return res.status(400).send(render(req, 'Promotions & Coupons', av.promotions({
+        bonus: settings.topupBonus(), values: r.values, errors: r.errors, csrf: csrfToken(req) })));
+    }
+    if (r.changed) activity.log(req.user.id, 'promo.topup_bonus', { state: r.bonus.enabled ? `${r.bonus.pct}%` : 'off' });
+    flash(req, 'success', r.bonus.enabled ? t('Saved. Every top-up now gets {pct}% extra.', { pct: r.bonus.pct }) : t('Saved. The top-up bonus is turned off.'));
+    res.redirect('/admin/promotions');
+  });
+
+  // ---------- Sequence: how order numbers and top-up references look ----------
+  const settingsValues = () => { const n = numbering.get(); return { orderPrefix: n.orderPrefix, digits: String(n.orderDigits), topup: n.topupPrefix }; };
+  app.get('/admin/settings', requireAdmin, (req, res) => res.redirect('/admin/sequence')); // the page used to be called Settings
+  app.get('/admin/sequence', requireAdmin, (req, res) =>
+    res.send(render(req, 'Sequence', av.sequence({ values: settingsValues(), csrf: csrfToken(req) }))));
+
+  app.post('/admin/sequence', requireAdmin, (req, res) => {
+    const result = settings.saveNumbering(req.body);
+    if (result.errors) {
+      return res.status(400).send(render(req, 'Sequence', av.sequence({ values: result.values, errors: result.errors, csrf: csrfToken(req) })));
+    }
+    if (result.changed) activity.log(req.user.id, 'settings.numbering', { example: numbering.orderNo(42), topup: `${numbering.topupPrefix()}7K3QX2` });
+    flash(req, 'success', t('Sequence saved. Orders are now numbered like {example}.', { example: numbering.orderNo(42) }));
+    res.redirect('/admin/sequence');
+  });
+
+  // ---------- Transactions (read-only) ----------
+  app.get('/admin/transactions', requireAdmin, (req, res) => {
+    const range = ['today', '7d', '30d', 'month'].includes(req.query.range) ? req.query.range : '';
+    const method = ALL_METHODS.includes(req.query.method) ? req.query.method : '';
+    const where = [`o.status IN ${SALES}`]; const params = [];
+    if (range) { where.push('COALESCE(o.paid_at, o.created_at) >= ?'); params.push(periodFor(range).from); }
+    if (method) { where.push('o.payment_method = ?'); params.push(method); }
+    const clause = where.join(' AND ');
+    const rows = all(`SELECT o.*, a.email AS checked_by FROM orders o LEFT JOIN users a ON a.id = o.paid_by WHERE ${clause}
+      ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC LIMIT 300`, ...params);
+    const totals = one(`SELECT COUNT(*) AS orders, COALESCE(SUM(o.total_cents), 0) AS cents, COALESCE(SUM(o.fee_cents), 0) AS fees FROM orders o WHERE ${clause}`, ...params);
+    res.send(render(req, 'Transactions', av.transactions({ rows, totals, filters: { range, method }, methods: ALL_METHODS })));
+  });
+
+  // ---------- Delivery ----------
+  app.get('/admin/delivery', requireAdmin, (req, res) => {
+    const kind = ['send', 'ship'].includes(req.query.kind) ? req.query.kind : '';
+    const d = waitingOrders(db, { kind });
+    const totals = { send: waitingOrders(db, { kind: 'send' }).count, ship: waitingOrders(db, { kind: 'ship' }).count,
+      auto: one(`SELECT COUNT(DISTINCT o.id) AS n FROM orders o JOIN stock_items s ON s.order_id = o.id
+        WHERE o.status IN ${SALES} AND COALESCE(o.paid_at, o.created_at) >= ?`, Date.now() - 30 * DAY).n };
+    res.send(render(req, 'Delivery', av.delivery({ d, kind, totals })));
+  });
+
+  // ---------- Activity logs (read-only) ----------
+  app.get('/admin/activity', requireAdmin, (req, res) => {
+    const group = text(req.query.group);
+    res.send(render(req, 'Activity Logs', av.activity({ rows: activity.list({ group }), group: Object.hasOwn(GROUPS, group) ? group : '' })));
+  });
+}
+
+module.exports = { registerAdminExtra };

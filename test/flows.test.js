@@ -11,7 +11,7 @@ before(async () => {
 
   const built = createApp({ sessionSecret: 'x'.repeat(40), db, rateLimit: false, mailer: undefined });
   mailer = built.mailer;
-  await new Promise((r) => { server = built.app.listen(0, r); });
+  await new Promise((r) => { server = built.app.listen(0, '127.0.0.1', r); });
   base = `http://127.0.0.1:${server.address().port}`;
 
 });
@@ -49,7 +49,7 @@ test('register logs you in and shows your email', async () => {
   assert.equal(r.status, 302);
   const home = await b.req('/');
   assert.match(home.html, /Welcome, Dara/);
-  assert.match(home.html, /dara@gmail\.com/);
+  assert.match((await b.req('/account')).html, /dara@gmail\.com/); // the email is on the Account page now
 });
 
 test('register rejects bad input and duplicates', async () => {
@@ -79,7 +79,7 @@ test('login with right and wrong password, then logout', async () => {
   r = await b.submit('/login', null, { email: 'DARA@gmail.com', password: pw });
   assert.equal(r.status, 302);
   assert.match((await b.req('/')).html, /You are logged in/);
-  r = await b.submit('/', '/logout', {});
+  r = await b.submit('/account', '/logout', {});
   assert.equal(r.status, 302);
   assert.doesNotMatch((await b.req('/')).html, /You are logged in/);
 });
