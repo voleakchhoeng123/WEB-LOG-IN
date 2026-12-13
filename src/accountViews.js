@@ -95,12 +95,14 @@ const accountViews = {
     </div>`,
 
   // ---------- Balance ----------
-  wallet: ({ u, methods, accounts, manualOnly = false, requests, ledger, values = {}, errors = [], csrf, rate, waiting, limits, presets = [], recommended = 1000, forCart = false, suggested = 0, refCode = '', bonus = { enabled: false, pct: 0, bp: 0 } }) => {
+  wallet: ({ u, methods, accounts, manualOnly = false, requests, ledger, values = {}, errors = [], csrf, rate, waiting, limits, presets = [], recommended = 1000, forCart = false, suggested = 0, cartReady = false, khqrAuto = false, refCode = '', bonus = { enabled: false, pct: 0, bp: 0 } }) => {
     const pending = requests.filter((r) => r.status === 'pending');
+    const khqrWaiting = pending.filter((r) => r.method === 'khqr');
+    const shopWaiting = pending.filter((r) => r.method !== 'khqr');
     const accountOf = (m) => (accounts.find((a) => a.method === m) || {}).account || '';
     // Where the customer is: choosing an amount, or waiting for the shop to confirm (the money is already sent).
-    const at = pending.length ? 2 : 0;
-    const steps = ['Choose an amount', 'Send the money', 'The shop confirms'];
+    const at = shopWaiting.length ? 2 : 0;
+    const steps = ['Choose an amount', 'Send the money', methods.includes('khqr') && khqrAuto && !shopWaiting.length ? 'Added to your balance' : 'The shop confirms'];
     const stepper = `<ol class="tracker" aria-label="${esc(t('Top-up steps'))}">${steps.map((label, i) =>
       `<li class="${i < at ? 'done' : i === at ? 'now' : ''}"><span class="dot-n">${i < at ? '✓' : i + 1}</span><span>${t(label)}</span></li>`).join('')}</ol>`;
     // Quick amounts: the usual ones, the one worked out from the cart (if they came from checkout), and the recommended one.
@@ -110,46 +112,70 @@ const accountViews = {
     const quick = `<div class="quick-amounts" role="group" aria-label="${esc(t('Quick amounts'))}">${chips.map((c) =>
       `<button type="button" class="chip-btn${c === chosen ? ' on' : ''}" data-amount="${(c / 100).toFixed(2)}">${usd(c).replace('.00', '')}${c === best
         ? `<small>${suggested ? t('For your cart') : t('Recommended')}</small>` : ''}</button>`).join('')}</div>`;
+    // A KHQR top-up waiting to be paid: the QR on one side, what to do on the other.
+    const payNow = (r) => {
+      const bonusLine = bonusOf(r) > 0 ? `<p class="pay-now-bonus">🎁 ${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : '';
+      const cancel = `<form method="post" action="/wallet/requests/${r.id}/cancel" class="inline">${csrfInput(csrf)}<button class="link">${t('Cancel this top-up')}</button></form>`;
+      if (r.khqr_problem || !r.qr) {
+        return `<section class="card pay-now" id="pay-${r.id}"><div class="pay-now-info">
+          <span class="pay-now-tag">${t('Top-up')} · ${usd(r.amount_cents)}</span>
+          ${r.khqr_problem ? `<p class="callout warn">${t('We received your payment, but it needs a quick check by the shop. Your balance is updated once it is confirmed.')}</p>`
+            : `<p>${t('Your QR code is being prepared. Please refresh the page.')}</p>`}${bonusLine}</div></section>`;
+      }
+      const amount = r.qr.riel ? `${r.qr.riel.toLocaleString('en-US')}៛` : usd(r.amount_cents);
+      return `<section class="card pay-now" id="pay-${r.id}"${r.qr.auto ? ` data-pay-poll="/wallet/requests/${r.id}/payment-status"` : ''}>
+        <div class="pay-now-qr">${qrBox({ cents: r.amount_cents, riel: r.qr.riel, svg: r.qr.svg, bare: true })}</div>
+        <div class="pay-now-info">
+          <span class="pay-now-tag">${t('Top-up')} · Bakong KHQR</span>
+          <h2 class="pay-now-amount">${t('Pay {amount}', { amount })}</h2>
+          ${r.qr.riel ? `<p class="muted-sm pay-now-usd">= ${usd(r.amount_cents)}</p>` : ''}
+          ${bonusLine}
+          <ol class="pay-steps">
+            <li>${t('Open your bank app (ABA, ACLEDA, Wing ...) and choose Scan.')}</li>
+            <li>${t('Scan this QR. The amount is filled in: just confirm.')}</li>
+            <li>${r.qr.auto ? t('Your balance is updated by itself within seconds.') : t('The shop adds it to your balance once they see the payment.')}</li>
+          </ol>
+          ${r.qr.auto ? `<p class="khqr-wait" data-pay-wait><span class="spin" aria-hidden="true"></span>${t('Waiting for your payment. This page updates by itself.')}</p>` : ''}
+          <p class="muted-sm">${t('This code works until {when}. After that, open this page again for a new one.', { when: esc(when(r.qr.expires)) })}</p>
+          ${cancel}
+        </div>
+      </section>`;
+    };
     return `
     ${backButton('/account', t('← Account'))}
     <h1>${t('Account balance')}</h1>
-    <div class="stats">
-      <div class="stat balance-card"><span class="stat-n">${usd(u.balance_cents)}</span><span class="stat-l">${t('Available to spend')}</span>
-        <span class="stat-s">≈ ${khr(u.balance_cents, rate)}</span>
-        <span class="stat-actions"><a class="btn small" href="#topup">${t('Top up')}</a><a class="btn ghost small" href="/shop">${t('Go shopping')}</a></span></div>
-      <div class="stat"><span class="stat-n">${waiting}</span><span class="stat-l">${t('Top-ups waiting')}</span>
-        <span class="stat-s">${waiting ? t('The shop will confirm them soon.') : '&nbsp;'}</span></div>
-    </div>
-    ${`<section class="card inv-card">${stepper}
-      ${pending.length ? `<h2>${t('Next step')}</h2><ul class="next-steps">${pending.slice(0, 3).map((r) => r.method === 'khqr' ? `<li id="pay-${r.id}">
-        ${r.khqr_problem ? `<p class="callout warn">${t('We received your payment, but it needs a quick check by the shop. Your balance is updated once it is confirmed.')}</p>`
-          : r.qr ? `${qrBox({ cents: r.amount_cents, riel: r.qr.riel, svg: r.qr.svg, expires: r.qr.expires, auto: r.qr.auto, poll: `/wallet/requests/${r.id}/payment-status`,
-            scanText: r.qr.auto ? t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in, and your balance is updated by itself.')
-              : t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in. The shop adds it to your balance once they see the payment.') })}
-            ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}
-            <form method="post" action="/wallet/requests/${r.id}/cancel" class="inline">${csrfInput(csrf)}<button class="link">${t('Cancel this top-up')}</button></form>`
-          : `<p>${t('Your QR code is being prepared. Please refresh the page.')}</p>`}
-      </li>` : `<li>
+    ${cartReady ? `<div class="callout ok-text cart-ready"><span>✅ ${t('Your top-up is in. Your cart is waiting: finish your order with your balance.')}</span>
+      <a class="btn small" href="/checkout">${t('Finish my order')}</a></div>` : ''}
+    <section class="card balance-hero">
+      <div class="bh-main"><span class="stat-n">${usd(u.balance_cents)}</span><span class="stat-l">${t('Available to spend')}</span>
+        <span class="stat-s">≈ ${khr(u.balance_cents, rate)}</span></div>
+      ${waiting ? `<a class="bh-wait" href="#${pending.length ? `pay-${pending[0].id}` : 'topup'}"><span class="stat-n">${waiting}</span><span class="stat-l">${t('Top-ups waiting')}</span></a>` : ''}
+      <div class="bh-actions"><a class="btn small" href="#topup">${t('Top up')}</a><a class="btn ghost small" href="/shop">${t('Go shopping')}</a></div>
+    </section>
+    ${khqrWaiting.map(payNow).join('')}
+    ${shopWaiting.length ? `<section class="card inv-card">${stepper}
+      <h2>${t('Next step')}</h2><ul class="next-steps">${shopWaiting.slice(0, 3).map((r) => `<li id="pay-${r.id}">
         <p><strong>${t('Your request for {amount} is waiting for the shop to confirm it ({method}, reference {ref}).', { amount: usd(r.amount_cents), method: esc(payName(r.method)), ref: esc(r.reference) })}</strong></p>
         ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}
         ${r.method === 'manual' ? `<p class="muted-sm">${t('The shop will message you with the payment details.')}</p>`
           : accountOf(r.method) ? `<p class="muted-sm">${t('If you have not sent the money yet, send {amount} to:', { amount: usd(r.amount_cents) })} <span class="acct">${esc(accountOf(r.method))}</span></p>` : ''}
         ${r.proof ? `<p class="muted-sm">📎 <a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Your screenshot')}</a></p>` : ''}
         ${proofForm(`/wallet/requests/${r.id}/proof`, csrf, `proof-${r.id}`, !!r.proof)}
-      </li>`).join('')}</ul>` : ''}
-    </section>`}
+      </li>`).join('')}</ul>
+    </section>` : ''}
     <div class="split even">
       <section class="card" id="topup">
         <h2>${t('Top up your balance')}</h2>
+        ${shopWaiting.length ? '' : stepper}
         ${methods.length ? `
           <p class="muted-sm">${manualOnly ? t('1. Choose an amount and send this form. 2. The shop messages you the payment details and you send the money. 3. The shop checks the payment and adds it to your balance.')
             : t('1. Send the money to one of the accounts on the right. 2. Fill in this form. 3. The shop checks the payment and adds it to your balance.')}</p>
           ${methods.includes('khqr') ? `<p class="callout">${t('Fastest: choose Bakong KHQR, then scan the QR code with any bank app. No reference to type.')}</p>` : ''}
           ${bonus.bp ? `<p class="promo-banner"><span class="promo-badge">+${bonus.pct}%</span> ${t('Lifetime promotion: get {pct}% extra on every top-up.', { pct: bonus.pct })}</p>` : ''}
-          ${forCart ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
+          ${forCart && suggested ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
           ${errorList(errors)}
           <form method="post" action="/wallet/topup" enctype="multipart/form-data" novalidate>
-            ${csrfInput(csrf)}
+            ${csrfInput(csrf)}${forCart ? '<input type="hidden" name="for" value="cart">' : ''}
             ${quick}
             ${field('amount', 'Amount in US dollars', 'text', values.amount, `required inputmode="decimal" placeholder="10.00" maxlength="9"`)}
             <p class="muted-sm">${t('From {min} to {max} each time.', { min: usd(limits.min), max: usd(limits.max) })}</p>

@@ -318,3 +318,61 @@ test('the top-up message tells who asked, how to reach them, the reference, bonu
   assert.match(text, /Check the money arrived, then approve\.$/); // no links: the test shop has no https address
   assert.ok(b);
 });
+
+// ---------------------------------------------------------------- not enough balance at checkout → KHQR top-up → back to checkout
+test('a KHQR top-up started from checkout is credited by Bakong and leads straight back to checkout, balance chosen', async () => {
+  db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('promo.topup_bonus', '0', 1)").run(); // exact numbers: no bonus
+  const b = await buyer();
+  await b.submit('/shop', '/cart/add', { product_id: String(codes()), qty: '1' });
+  const checkout = (await b.req('/checkout')).html;
+  const link = checkout.match(/href="(\/wallet\?amount=6\.00&(?:amp;)?for=cart)"/)?.[1].replace(/&amp;/g, '&');
+  assert.ok(link, 'checkout offers a top-up for the missing amount, rounded up to whole dollars');
+  const wallet = (await b.req(link)).html;
+  assert.match(wallet, /<input type="hidden" name="for" value="cart">/);
+  const csrf = wallet.match(/name="_csrf" value="([^"]+)"/)[1];
+  const fd = new FormData(); for (const [k, v] of Object.entries({ _csrf: csrf, for: 'cart', amount: '6.00', method: 'khqr' })) fd.append(k, v);
+  await b.req('/wallet/topup', { method: 'POST', body: fd });
+  const r = db.prepare('SELECT * FROM topup_requests ORDER BY id DESC').get();
+  assert.equal(r.for_cart, 1); assert.equal(r.khqr_riel, 24600); // a riel QR, at today's rate
+
+  // not paid yet: the page keeps waiting
+  let s = JSON.parse((await b.req(`/wallet/requests/${r.id}/payment-status`)).html);
+  assert.equal(s.status, 'pending'); assert.equal(s.next, undefined);
+  // Bakong shows the payment: credited, and the page is sent back to checkout
+  paidMd5.set(r.khqr_md5, { hash: 'th1', toAccountId: ACCOUNT, currency: 'KHR', amount: 24600 });
+  db.prepare('UPDATE topup_requests SET khqr_checked_at = 0 WHERE id = ?').run(r.id);
+  s = JSON.parse((await b.req(`/wallet/requests/${r.id}/payment-status`)).html);
+  assert.equal(s.status, 'approved'); assert.equal(s.next, '/checkout');
+  assert.equal(balance(), 600);
+  const back = (await b.req('/checkout')).html;
+  assert.match(back, /Your top-up is in\. Check your order and press Confirm/);
+  assert.match(back, /name="payment" value="wallet" checked/);
+  // the balance page also offers the way back, for a customer who arrives there later
+  assert.match((await b.req('/wallet')).html, /class="callout ok-text cart-ready"[^]*href="\/checkout"/);
+
+  // Review, then Confirm: the order is paid from the balance and the code is delivered
+  const fields = { name: 'Dara', phone: '096555111', contact: '@dara', payment: 'wallet' };
+  const review = await b.submit('/checkout', null, fields);
+  const expect = review.html.match(/name="expect" value="(\d+)"/)[1];
+  const done = await b.req('/checkout', { method: 'POST', form: { _csrf: review.html.match(/name="_csrf" value="([^"]+)"/)[1], ...fields, step: 'confirm', expect } });
+  const id = Number(done.location.split('/')[2]);
+  assert.equal(order(id).status, 'paid'); assert.equal(balance(), 50);
+  assert.match((await b.req(`/orders/${id}`)).html, /CODE-1/);
+  // cart empty now: no more "finish your order"
+  assert.doesNotMatch((await b.req('/wallet')).html, /cart-ready/);
+});
+
+test('a normal top-up (not from checkout) just reloads the balance page, bonus included', async () => {
+  db.prepare("DELETE FROM settings WHERE key LIKE 'promo.%'").run(); // the default 5% top-up bonus
+  const b = await buyer();
+  const wallet = (await b.req('/wallet')).html;
+  assert.doesNotMatch(wallet, /name="for" value="cart"/);
+  const fd = new FormData(); for (const [k, v] of Object.entries({ _csrf: wallet.match(/name="_csrf" value="([^"]+)"/)[1], amount: '5.00', method: 'khqr' })) fd.append(k, v);
+  await b.req('/wallet/topup', { method: 'POST', body: fd });
+  const r = db.prepare('SELECT * FROM topup_requests ORDER BY id DESC').get();
+  assert.equal(r.for_cart, 0);
+  paidMd5.set(r.khqr_md5, { hash: 'th2', toAccountId: ACCOUNT, currency: 'KHR', amount: r.khqr_riel });
+  db.prepare('UPDATE topup_requests SET khqr_checked_at = 0 WHERE id = ?').run(r.id);
+  const s = JSON.parse((await b.req(`/wallet/requests/${r.id}/payment-status`)).html);
+  assert.equal(s.status, 'approved'); assert.equal(s.next, undefined); assert.equal(balance(), 525);
+});

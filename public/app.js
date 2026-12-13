@@ -312,6 +312,7 @@
     if (Date.now() > stopAt || document.hidden) { if (Date.now() <= stopAt) setTimeout(ask, 4000); return; }
     fetch(url, { headers: { accept: 'application/json' }, credentials: 'same-origin' }).then(function (r) { return r.ok ? r.json() : null; })
       .then(function (s) {
+        if (s && s.next && /^\/[a-z]/.test(s.next)) { window.location.href = s.next; return; } // e.g. back to checkout after a top-up for the cart
         if (s && (s.status !== 'pending' || s.expired)) { window.location.reload(); return; }
         setTimeout(ask, 4000);
       }).catch(function () { setTimeout(ask, 8000); });

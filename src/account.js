@@ -74,6 +74,9 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     return online.length ? online : [{ method: 'manual', account: '' }];
   };
   const limits = { min: MIN_TOPUP, max: MAX_TOPUP };
+  // A top-up asked for from checkout leads back there once it is credited, while the cart still has something in it.
+  const CART_READY_FOR = 30 * 60 * 1000;
+  const cartWaiting = (req) => Object.keys(req.session.cart || {}).length > 0;
 
   // Quick amounts in cents. One is marked as the recommended choice.
   const PRESETS = [500, 1000, 2000, 5000];
@@ -90,10 +93,12 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     }
     const accounts = topupMethods();
     const manualOnly = accounts.length === 1 && accounts[0].method === 'manual';
+    const cartReady = cartWaiting(req) && !!db.prepare(`SELECT 1 FROM topup_requests WHERE user_id = ? AND for_cart = 1 AND status = 'approved'
+      AND decided_at > ?`).get(u.id, Date.now() - CART_READY_FOR);
     const values = { ...(manualOnly ? { reference: u.contact || u.phone || '' } : {}), ...(extra.values || {}) };
     res.status(status).send(render(req, 'Account balance', av.wallet({
       u, methods: accounts.map((a) => a.method), accounts, manualOnly, requests: wallet.requestsOf(u.id).map((r) => ({ ...r, proof: proofs.ofTopup(r.id), qr: qrs[r.id] || null })), ledger: wallet.history(u.id),
-      csrf: csrfToken(req), rate, waiting: wallet.waitingCount(u.id), limits, presets: PRESETS, recommended: RECOMMENDED, refCode: wallet.newReference(), bonus: settings.topupBonus(), ...extra, values })));
+      csrf: csrfToken(req), rate, waiting: wallet.waitingCount(u.id), limits, presets: PRESETS, recommended: RECOMMENDED, refCode: wallet.newReference(), bonus: settings.topupBonus(), cartReady, khqrAuto: !!(khqrPay && khqrPay.auto), ...extra, values })));
   };
 
   // /wallet?amount=8.00&for=cart comes from checkout ("Not enough · Top up"): the amount is filled in for the customer.
@@ -122,6 +127,7 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     if (req.file && !sniff(req.file.buffer)) errors.push('Please choose a picture (JPG, PNG or WebP).');
     if (errors.length) return await walletPage(req, res, { values: v, errors }, 400);
     const requestId = wallet.addRequest(req.user.id, cents, v.method, v.reference, bonusBp);
+    if (req.body.for === 'cart') db.prepare('UPDATE topup_requests SET for_cart = 1 WHERE id = ?').run(requestId);
     if (req.file) proofs.save({ userId: req.user.id, topupId: requestId, file: req.file }); // the screenshot is optional
     if (v.method === 'khqr') { // the customer scans the QR now; the shop hears about it once Bakong confirms the payment
       khqrPay.ensure('topup', khqrPay.one('topup', requestId));
@@ -139,7 +145,13 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     let r = Number.isSafeInteger(id) && id > 0 && khqrPay.one('topup', id);
     if (!r || r.user_id !== req.user.id) return res.status(404).json({ error: 'not found' });
     r = await khqrPay.check('topup', r);
-    res.set('Cache-Control', 'no-store').json({ status: r.status, expired: r.status === 'pending' && !!r.khqr_expires && r.khqr_expires <= Date.now() });
+    // Credited, and it was for the cart: the page goes straight back to checkout, with the balance ready to use.
+    const next = r.status === 'approved' && r.for_cart && cartWaiting(req) ? '/checkout' : undefined;
+    if (next && !req.session.cartReadyShown?.includes(r.id)) {
+      req.session.cartReadyShown = [...(req.session.cartReadyShown || []).slice(-9), r.id];
+      flash(req, 'success', t('Your top-up is in. Check your order and press Confirm to pay with your balance.'));
+    }
+    res.set('Cache-Control', 'no-store').json({ status: r.status, expired: r.status === 'pending' && !!r.khqr_expires && r.khqr_expires <= Date.now(), next });
   });
 
   // A request that is still waiting can be withdrawn by its owner (for example after a typo).

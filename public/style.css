@@ -839,3 +839,36 @@ input.switch:focus-visible { outline:3px solid var(--accent-soft); outline-offse
 .bank-qr img { width:min(260px, 100%); height:auto; border-radius:14px; background:#fff; padding:8px; border:1px solid var(--line); }
 .bank-qr figcaption { margin-top:8px; font-size:.92rem; color:var(--muted); }
 .acct-qr { display:block; width:150px; height:auto; margin-top:8px; border-radius:10px; background:#fff; padding:4px; border:1px solid var(--line); }
+.cart-ready { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+
+/* Balance page: one calm hero card, then a focused "pay now" card per KHQR top-up. */
+.balance-hero { display:flex; align-items:center; gap:20px 28px; flex-wrap:wrap; margin-bottom:20px; padding:22px clamp(20px,3vw,32px); }
+.bh-main { display:flex; flex-direction:column; flex:1 1 140px; }
+.bh-main .stat-n { font-size:2.25rem; }
+.bh-wait { display:flex; flex-direction:column; padding:10px 16px; border-radius:var(--radius-sm); background:var(--accent-soft);
+  color:var(--text); text-decoration:none; }
+.bh-wait .stat-n { font-size:1.25rem; color:var(--accent); }
+.bh-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.bh-actions .btn { width:auto; margin:0; }
+.pay-now { display:grid; grid-template-columns:minmax(0,280px) 1fr; gap:clamp(20px,4vw,40px); align-items:center; margin-bottom:20px; }
+.pay-now-qr .khqr-card { margin:0 auto; max-width:280px; }
+.pay-now-info { display:flex; flex-direction:column; gap:10px; min-width:0; }
+.pay-now-info > * { margin:0; }
+.pay-now-tag { align-self:flex-start; font-size:.8125rem; font-weight:650; color:var(--accent); background:var(--accent-soft);
+  padding:4px 10px; border-radius:999px; }
+.pay-now-amount { font-size:clamp(1.5rem,3vw,2rem); letter-spacing:-.02em; }
+.pay-now-usd { margin-top:-6px !important; }
+.pay-now-bonus { color:var(--ok); font-weight:600; }
+.pay-steps { list-style:none; padding:0; display:flex; flex-direction:column; gap:10px; counter-reset:ps; }
+.pay-steps li { counter-increment:ps; display:flex; gap:12px; align-items:flex-start; line-height:1.45; }
+.pay-steps li::before { content:counter(ps); flex:none; width:26px; height:26px; border-radius:50%; display:grid; place-items:center;
+  background:var(--accent-soft); color:var(--accent); font-weight:700; font-size:.8125rem; }
+.pay-now .khqr-wait { padding:10px 14px; border-radius:var(--radius-sm); background:var(--ok-bg); color:var(--ok); }
+.pay-now form.inline { align-self:flex-start; }
+.pay-now form.inline .link { padding-left:0; margin-left:0; }
+.mini .acct:empty { display:none; }
+#topup .tracker { margin:4px 0 20px; }
+@media (max-width:720px) {
+  .pay-now { grid-template-columns:1fr; }
+  .bh-actions { width:100%; } .bh-actions .btn { flex:1; }
+}

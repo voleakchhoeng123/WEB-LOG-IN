@@ -140,8 +140,14 @@ const proofShot = (proof, mine) => (proof ? `
 
 // A KHQR code to scan. While `poll` is set, public/app.js asks it every few seconds and reloads once paid.
 // `riel` set: the QR asks for riel, and the dollar amount is shown under it.
-const qrBox = ({ cents, riel = null, svg, expires, auto, poll, scanText, showUsd = true }) => {
+const qrBox = ({ cents, riel = null, svg, expires, auto, poll, scanText, showUsd = true, bare = false }) => {
   const amount = riel ? `${riel.toLocaleString('en-US')}៛` : usdText(cents);
+  // `bare`: only the red KHQR card, for pages that lay out the text around it themselves.
+  if (bare) {
+    return `<div class="khqr-card"><div class="khqr-head">KHQR</div>
+      <div class="khqr-amount">${amount}</div>${riel && showUsd ? `<div class="khqr-usd">= ${usdText(cents)}</div>` : ''}
+      <div class="khqr-code" role="img" aria-label="${esc(t('QR code to pay {amount}', { amount }))}">${svg}</div></div>`;
+  }
   return `
   <div class="khqr"${poll && auto ? ` data-pay-poll="${esc(poll)}"` : ''}>
     <div class="khqr-card"><div class="khqr-head">KHQR</div>

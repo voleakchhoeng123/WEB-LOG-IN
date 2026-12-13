@@ -1213,4 +1213,13 @@ module.exports = {
   "QR code of the shop's account": 'QR កូដនៃគណនីរបស់ហាង',
   'Or scan this QR with your bank app and type the amount {total}.': 'ឬស្កេន QR នេះដោយកម្មវិធីធនាគាររបស់អ្នក ហើយវាយចំនួនទឹកប្រាក់ {total}។',
   '{method} QR picture': 'រូប QR {method}',
+  'Your top-up is in. Your cart is waiting: finish your order with your balance.': 'ការបញ្ចូលលុយរបស់អ្នកបានចូលហើយ។ កន្ត្រករបស់អ្នកកំពុងរង់ចាំ៖ សូមបញ្ចប់ការបញ្ជាទិញដោយប្រើសមតុល្យរបស់អ្នក។',
+  'Finish my order': 'បញ្ចប់ការបញ្ជាទិញ',
+  'Your top-up is in. Check your order and press Confirm to pay with your balance.': 'ការបញ្ចូលលុយរបស់អ្នកបានចូលហើយ។ សូមពិនិត្យការបញ្ជាទិញ ហើយចុច បញ្ជាក់ ដើម្បីបង់ដោយសមតុល្យរបស់អ្នក។',
+  'Added to your balance': 'បញ្ចូលទៅសមតុល្យរបស់អ្នក',
+  'Pay {amount}': 'បង់ {amount}',
+  'Open your bank app (ABA, ACLEDA, Wing ...) and choose Scan.': 'បើកកម្មវិធីធនាគាររបស់អ្នក (ABA, ACLEDA, Wing ...) ហើយជ្រើស ស្កេន។',
+  'Scan this QR. The amount is filled in: just confirm.': 'ស្កេន QR នេះ។ ចំនួនទឹកប្រាក់បានបំពេញរួចហើយ៖ គ្រាន់តែបញ្ជាក់។',
+  'Your balance is updated by itself within seconds.': 'សមតុល្យរបស់អ្នកនឹងធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯងក្នុងរយៈពេលប៉ុន្មានវិនាទី។',
+  'The shop adds it to your balance once they see the payment.': 'ហាងនឹងបញ្ចូលវាទៅសមតុល្យរបស់អ្នក ពេលឃើញការបង់ប្រាក់។',
 };
