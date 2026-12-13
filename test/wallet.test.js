@@ -285,7 +285,7 @@ test('with no payment account set up, top-up still works: the shop messages the 
   const html = (await b.req('/wallet')).html;
   assert.doesNotMatch(html, /Top-up is not available/);
   assert.match(html, /class="tracker"/); assert.match(html, /data-amount="10\.00"/); // the flow is all there
-  assert.match(html, /name="method" value="manual"/); assert.doesNotMatch(html, /<select id="method"/);
+  assert.match(html, /name="method" value="manual"/); assert.doesNotMatch(html, /type="radio" name="method"/);
   assert.match(html, /Your Telegram or phone number/); assert.match(html, /name="reference"[^>]*value="@man_kh"/); // filled in from the profile
   assert.match(html, /No payment account is set up yet/);
   // a request needs a way to reach them, and a method that is on offer
@@ -313,7 +313,7 @@ test('a customer without a saved contact can type one; once an online account is
   assert.equal((await topup(b, { method: 'manual', reference: '012345678' })).status, 302);
   await a.submit('/admin/payments', null, { cod_enabled: '1', aba_enabled: '1', aba_account: 'ABA 9' });
   const html = (await b.req('/wallet')).html;
-  assert.match(html, /<select id="method"/); assert.match(html, /ABA 9/); assert.match(html, /Payment reference \(filled in for you\)/);
+  assert.match(html, /name="method" value="aba" checked/); assert.match(html, /ABA 9/); assert.match(html, /Payment reference \(filled in for you\)/);
   const g = browser();
   assert.equal((await g.req('/admin/topups/1/approve', { method: 'POST', form: {} })).status, 403); // no token
   assert.equal((await b.submit('/wallet', '/admin/topups/1/approve', {})).status, 403);

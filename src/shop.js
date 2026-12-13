@@ -8,6 +8,7 @@ const { buildDashboard, SALES } = require('./dashboard');
 const { createActivity } = require('./activity');
 const { createSettings } = require('./settings');
 const { createWallet } = require('./wallet');
+const { createTgActions } = require('./tgActions');
 const { gate, can, firstAllowedPath } = require('./staff');
 const { registerStaff } = require('./staffRoutes');
 const { registerAccount } = require('./account');
@@ -163,6 +164,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   app.locals.checkKhqr = checkKhqr;
 
   app.locals.expireUnpaid = expireUnpaid; // also run once a minute by server.js
+  // Approve / Reject buttons under Telegram top-up messages (started by server.js).
+  app.locals.tgActions = createTgActions({ db, notifier, wallet, notices, activity, tx, log: (m) => console.error(m) });
   app.use((req, res, next) => { if (/^\/((shop|cart|checkout|orders|admin)(\/|$)|$)/.test(req.path)) expireUnpaid(); next(); });
   // After every change that can move stock (a sale, a stock edit, a cancellation) check whether anything just ran low,
   // and tell the shop's Telegram once. Runs after the answer has gone out, so it can never slow a page down.
@@ -357,7 +360,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     if (!lines.length) return emptyCart(req, res);
     const digital = allDigital(lines);
     res.send(render(req, 'Checkout', sv.checkout({
-      lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: methodsFor(digital), fees: feesInfo,
+      lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: methodsFor(digital), khqrAuto: khqrPay.auto, fees: feesInfo,
       digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital), coupon: { code: '', discount: 0 },
       values: { name: req.user.name, phone: req.user.phone || '', contact: req.user.contact || '', province: req.user.province || '', address: req.user.address || '' } })));
   });
@@ -376,7 +379,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const subtotal = sumLines(lines);
     const coupon = couponFor(req, v.coupon, subtotal);
     const formPage = (errors = [], status = 200) => res.status(status).send(render(req, 'Checkout', sv.checkout({
-      lines, subtotal, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), fees: feesInfo, digital,
+      lines, subtotal, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), khqrAuto: khqrPay.auto, fees: feesInfo, digital,
       needsAccountId: needsAccountId(lines), wallet: walletInfo(req, subtotal - coupon.discount, digital), values: v, coupon, errors })));
     // '' = Place order, 'confirm' = Confirm and pay, 'edit' = back to the form, 'apply' = check the coupon code
     const step = text(req.body.step);

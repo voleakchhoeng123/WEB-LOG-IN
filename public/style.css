@@ -892,3 +892,39 @@ input.switch:focus-visible { outline:3px solid var(--accent-soft); outline-offse
 .summary .sum { margin-bottom:20px; }
 .cart-note { margin:12px 0 0; padding:10px 12px; border-radius:var(--radius-sm); background:var(--ok-bg); color:var(--ok); font-size:.875rem; text-align:center; }
 @media (max-width:720px) { .qty-step button { width:44px; height:44px; } .line-total { text-align:left; } }
+
+/* Checkout: two-line payment choices, the total right above the button. */
+.choice-main { display:flex; flex-direction:column; gap:2px; flex:1; min-width:0; }
+.choice-name { font-weight:600; }
+.choice-sub { color:var(--muted); font-size:.8125rem; }
+.choice-sub em { font-style:normal; font-weight:600; }
+.choice.disabled { opacity:1; background:var(--bg); }
+.choice.disabled .choice-main, .choice.disabled input { opacity:.6; }
+.choice-btn { width:auto; margin:0; flex:none; }
+.pay-total { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:22px 0 12px; padding:14px 16px;
+  border-radius:var(--radius-sm); background:var(--accent-soft); }
+.pay-total > span { display:flex; flex-direction:column; font-weight:600; }
+.pay-total small { color:var(--muted); font-weight:500; font-size:.8125rem; }
+.pay-total strong { font-size:1.375rem; letter-spacing:-.01em; }
+
+/* Account page: the balance gets the wide card, orders and spending sit side by side. */
+.acct-stats { grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr); }
+.acct-stats .stat-main { background:linear-gradient(135deg, var(--accent-soft), transparent 70%), var(--card); }
+@media (max-width:720px) {
+  .acct-stats { grid-template-columns:1fr 1fr; gap:12px; }
+  .acct-stats .stat-main { grid-column:1 / -1; }
+  .acct-stats .stat { padding:16px; }
+  .acct-stats .stat:not(.stat-main) .stat-n { font-size:1.375rem; }
+}
+
+/* Top-up form: KHQR (automatic) or a bank transfer (shop confirms). Only the fields for the chosen way show. */
+.method-pick { border:0; padding:0; margin:18px 0 0; }
+.method-pick legend { font-weight:600; margin-bottom:8px; padding:0; }
+.method-pick .choices { display:flex; flex-direction:column; gap:10px; }
+form:has(input[name="method"][value="khqr"]:checked) .manual-only { display:none; }
+form:not(:has(input[name="method"][value="khqr"]:checked)) .khqr-only { display:none; }
+.khqr-row > span { display:flex; flex-direction:column; gap:4px; }
+.manual-only > .callout { margin-top:16px; }
+.mini.big li { flex-wrap:wrap; }
+.mini.big li > span:first-child { flex:0 0 auto; }
+.mini.big li.khqr-row > span:first-child { white-space:normal; flex:1 1 100%; min-width:0; }

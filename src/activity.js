@@ -49,6 +49,8 @@ const ACTION_LABEL = {
   'category.deleted': 'Deleted the category {name}',
   'topup.approved': 'Approved a top-up of {amount} for {email}',
   'topup.rejected': 'Rejected a top-up of {amount} for {email}',
+  'topup.approved_tg': 'Approved a top-up of {amount} for {email} from Telegram ({who})',
+  'topup.rejected_tg': 'Rejected a top-up of {amount} for {email} from Telegram ({who})',
   'wallet.adjusted': 'Changed the balance of {email} by {amount}: {note}',
 };
 
@@ -58,7 +60,7 @@ const GROUPS = {
   stock: { label: 'Stock', actions: ['stock.added', 'stock.set', 'items.added', 'items.removed', 'items.expired', 'items.restored'] },
   orders: { label: 'Orders', actions: ['order.status', 'order.refund', 'order.delivery', 'order.expired', 'order.khqr_paid', 'orders.export'] },
   payments: { label: 'Payments', actions: ['payment.settings', 'settings.numbering', 'backup.run', 'promo.topup_bonus', 'coupon.created', 'coupon.on', 'coupon.off', 'coupon.deleted', 'notify.settings', 'orders.expiry', 'khqr.settings', 'khqr.test_paid'] },
-  customers: { label: 'Customers', actions: ['customer.suspended', 'customer.reactivated', 'topup.approved', 'topup.rejected', 'topup.khqr_paid', 'khqr.problem', 'wallet.adjusted'] },
+  customers: { label: 'Customers', actions: ['customer.suspended', 'customer.reactivated', 'topup.approved', 'topup.rejected', 'topup.approved_tg', 'topup.rejected_tg', 'topup.khqr_paid', 'khqr.problem', 'wallet.adjusted'] },
   staff: { label: 'Staff', actions: ['staff.created', 'staff.updated', 'staff.suspended', 'staff.reactivated', 'staff.password', 'staff.2fa_on', 'staff.2fa_off', 'staff.2fa_codes'] },
   signins: { label: 'Sign-ins', actions: ['admin.login', 'admin.recovery_used'] },
 };

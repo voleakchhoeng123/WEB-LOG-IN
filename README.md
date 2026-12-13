@@ -435,6 +435,17 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
 - **Top-up messages on Telegram** show who asked (name, email, phone and contact if given), the reference they typed,
   the method, any bonus, their balance before and after approval, whether it is their first top-up and whether a
   screenshot was uploaded. Keep the Telegram chat private: these are customer details.
+- **Fully automatic payments** come from Bakong KHQR (it needs the shop's own Bakong account ID and BAKONG_TOKEN).
+  At checkout and on the top-up form KHQR is listed first, pre-selected and marked "Instant"; bank transfers are marked
+  "the shop confirms it". With KHQR chosen, the top-up form only asks for an amount ("Get my QR code"); the reference and
+  screenshot fields appear only for a bank transfer. Once the 100៛ test passes, turn bank transfers off on the Payments
+  page and no payment needs the shop any more.
+- **Approve / Reject from Telegram**: top-up messages (and "screenshot uploaded" messages) carry ✅ Approve and ❌ Reject
+  buttons. Each tap asks "Yes, add $X to …?" first, then works exactly like the Payments page: the customer is told,
+  the bonus is added, and it can never be approved twice. The button then shows who decided. Only taps inside the
+  shop's own chat (`TELEGRAM_CHAT_ID`) count, and the Activity log says "from Telegram" with the Telegram name of whoever
+  tapped. Anyone in that chat can tap, so keep it to people you trust. Nothing to set up: no webhook or public address
+  is needed. Only one copy of the shop should run with the same bot at a time (otherwise the second one waits and says so in its log).
 - **Shop health** (*More → Notifications*): a Telegram message when the shop starts again after being down (a crash or
   power cut is told apart from a normal restart, with roughly how long it was down) and when an error happens (at most
   one every 15 minutes, with a count). Only the error text and page address are sent. For a shop that is completely

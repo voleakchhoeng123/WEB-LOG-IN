@@ -444,7 +444,7 @@ function createApp(config = {}) {
     res.status(500).send(layout({ title: 'Error', body: views.message({ heading: 'Something went wrong', text: 'Please try again.' }) }));
   });
 
-  return { app, db, mailer, notifier, health, backups, expireUnpaid: app.locals.expireUnpaid, checkKhqr: app.locals.checkKhqr };
+  return { app, db, mailer, notifier, health, backups, expireUnpaid: app.locals.expireUnpaid, checkKhqr: app.locals.checkKhqr, tgActions: app.locals.tgActions };
 }
 
 function escHtml(s) {

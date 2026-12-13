@@ -139,7 +139,7 @@ ${canBalance ? `    <section class="card inv-card">
     ${requests.length ? `<section class="card inv-card"><h2>${t('Top-up requests')}</h2><div class="table-wrap"><table>
       <thead><tr><th>${t('Date')}</th><th>${t('Amount')}</th><th>${t('Method')}</th><th>${t('Reference')}</th><th>${t('Status')}</th></tr></thead>
       <tbody>${requests.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td><td><strong>${usd(r.amount_cents)}</strong>${bonusOf(r) > 0 ? `<div class="muted-sm">${t('+{amount} bonus', { amount: usd(bonusOf(r)) })}</div>` : ''}</td><td>${esc(payText(r.method))}</td>
-        <td>${esc(r.reference)}</td><td>${badgeFor(r.status)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+        <td>${esc(r.reference)}</td><td>${badgeFor(r.status, r.method)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     <section class="card inv-card"><h2>${t('Balance history')}</h2>${ledgerTable(ledger)}</section>
     <section class="card inv-card">
       <h2>${t('Orders')}</h2>

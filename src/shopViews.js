@@ -350,7 +350,7 @@ const shopViews = {
       </aside>
     </div>`),
 
-  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, fees, digital = false, needsAccountId = false, wallet = null, coupon = { code: '', discount: 0 } }) => `
+  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, khqrAuto = false, fees, digital = false, needsAccountId = false, wallet = null, coupon = { code: '', discount: 0 } }) => `
     ${backButton('/cart', t('← Cart'))}
     <h1>${t('Checkout')}</h1>
     <div class="split">
@@ -370,10 +370,14 @@ const shopViews = {
           <h2 class="mt">${t('Payment')}</h2>
           <div class="choices" role="radiogroup" aria-label="${esc(t('Payment method'))}">
             ${wallet ? `<label class="choice${wallet.enough ? '' : ' disabled'}"><input type="radio" name="payment" value="wallet"${wallet.enough ? '' : ' disabled'}${values.payment === 'wallet' || (!values.payment && wallet.enough) ? ' checked' : ''}>
-              <span>${esc(payText('wallet'))} · ${usd(wallet.balance)}${wallet.enough ? ` <em class="muted-sm">${t('Paid straight away')}</em>` : ` <em class="muted-sm">${t('Not enough')} · <a href="/wallet${wallet.need > 0 && wallet.need <= 100000 ? `?amount=${(Math.max(1, Math.ceil(wallet.need / 100))).toFixed(2)}&for=cart` : ''}">${t('Top up')}</a></em>`}</span></label>` : ''}
+              <span class="choice-main"><span class="choice-name">${esc(payText('wallet'))}</span>
+                <span class="choice-sub">${t('You have {amount}', { amount: usd(wallet.balance) })} · ${wallet.enough ? `<em class="ok-text">${t('Paid straight away')}</em>` : `<em>${t('Not enough')}</em>`}</span></span>
+              ${wallet.enough ? '' : `<a class="btn small choice-btn" href="/wallet${wallet.need > 0 && wallet.need <= 100000 ? `?amount=${(Math.max(1, Math.ceil(wallet.need / 100))).toFixed(2)}&for=cart` : ''}">${t('Top up')}</a>`}</label>` : ''}
             ${methods.map((m, i) => `
             <label class="choice"><input type="radio" name="payment" value="${m}"${(values.payment ? values.payment === m : i === 0 && !(wallet && wallet.enough)) ? ' checked' : ''}>
-              <span>${esc(payText(m))}</span></label>`).join('')}
+              <span class="choice-main"><span class="choice-name">${esc(payText(m))}</span>
+                <span class="choice-sub">${m === 'khqr' ? (khqrAuto ? `<em class="ok-text">⚡ ${t('Instant: paid and delivered by itself')}</em>` : t('Scan a QR with the exact amount'))
+                  : m === 'cod' ? t('Pay when it arrives') : t('Bank transfer, then the shop confirms it')}</span></span></label>`).join('')}
           </div>
           <div class="field coupon-field">
             <label for="coupon">${t('Coupon code (optional)')}</label>
@@ -383,7 +387,11 @@ const shopViews = {
             </div>
             ${coupon.discount ? `<p class="ok-text">${t('Coupon {code} applied: {amount} off.', { code: esc(coupon.code), amount: usd(coupon.discount) })}</p>` : ''}
           </div>
-          <button class="btn full">${t('Place order')}</button>
+          <div class="pay-total">
+            <span>${digital ? t('Total') : t('Subtotal')}<small>${digital ? `≈ ${khr(subtotal - coupon.discount, rate)}` : t('Delivery fee added next')}</small></span>
+            <strong>${usd(subtotal - coupon.discount)}</strong>
+          </div>
+          <button class="btn full">${digital ? t('Place order · {amount}', { amount: usd(subtotal - coupon.discount) }) : t('Place order')}</button>
         </form>
       </section>
       <aside class="card summary">

@@ -179,7 +179,7 @@ const balance = () => db.prepare("SELECT balance_cents FROM users WHERE email = 
 test('a KHQR top-up shows a QR for the amount and is credited by itself once paid, bonus included', async () => {
   const b = await buyer();
   const page0 = (await b.req('/wallet')).html;
-  assert.match(page0, /<option value="khqr"/); assert.match(page0, /Fastest: choose Bakong KHQR/);
+  assert.match(page0, /name="method" value="khqr" checked/); assert.match(page0, /Instant: added to your balance by itself/); assert.match(page0, /Get my QR code/);
   const id = await topupKhqr(b);
   const r = topup(id);
   assert.equal(parse(r.khqr)['54'], '10.00'); assert.deepEqual(parse(parse(r.khqr)['62']), { '01': r.reference });

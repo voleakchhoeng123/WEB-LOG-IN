@@ -58,6 +58,8 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
   const card = (icon, title, lines, productId = null) => `${icon} <b>${title}</b>\n\n${lines.map(([k, v]) => `${k}: ${html(v)}`).join('\n')}\n\n⏰ ${stamp()}`
     + (productId && !shopUrl() && /^https?:\/\//.test(baseUrl) ? `\n\n<a href="${html(baseUrl.replace(/\/$/, ''))}/shop/${productId}">🛒 BUY NOW</a>` : '');
   const money = (cents) => `${(cents / 100).toFixed(2)} USD`;
+  // Approve / Reject under a top-up message. A tap asks "are you sure?" first (see tgActions.js).
+  const topupButtons = (id) => ({ inline_keyboard: [[{ text: '✅ Approve', callback_data: `tu:ask:${id}` }, { text: '❌ Reject', callback_data: `tu:rej:${id}` }]] });
 
   const link = (path, label) => (/^https:\/\//.test(baseUrl) ? `\n<a href="${html(baseUrl.replace(/\/$/, ''))}${path}">${html(label)}</a>` : '');
 
@@ -80,6 +82,19 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     if (result.ok) retryAt = 0; // a working Telegram clears any waiting period after an earlier failure
     if (!result.ok) log(`Telegram message failed: ${result.error}`);
     return result;
+  }
+
+  // Any other Bot API call (used by the Approve / Reject buttons). Never throws: returns { ok, result, error, status }.
+  async function api(method, body = {}, timeoutMs = 8000) {
+    if (!configured) return { ok: false, error: 'Telegram is not set up.' };
+    try {
+      const res = await fetch(`${apiBase}/bot${token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+      const data = await res.json().catch(() => ({}));
+      return res.ok && data.ok ? { ok: true, result: data.result } : { ok: false, status: res.status, error: clean(data.description || `Telegram answered ${res.status}`) };
+    } catch (err) {
+      return { ok: false, error: clean(err.name === 'TimeoutError' ? 'Telegram did not answer in time.' : `Could not reach Telegram (${err.cause?.code || err.message})`) };
+    }
   }
 
   const levelOf = (p, threshold) => (!p.active ? null : p.stock <= 0 ? 'out' : p.stock <= threshold ? 'low' : null);
@@ -123,7 +138,8 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     if (row.kind === 'topupproof') {
       const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
       if (!r || r.status !== 'pending') return null;
-      return `📎 <b>Screenshot for top-up request #${r.id}</b> (${usd(r.amount_cents)}). Check it, then approve.${link('/admin/payments', 'Open Payments')}`;
+      return { single: true, kind: 'topup', markup: topupButtons(r.id),
+        text: `📎 <b>Screenshot for top-up request #${r.id}</b> (${usd(r.amount_cents)}). Check it, then approve.${link('/admin/payments', 'Open Payments')}` };
     }
     if (row.kind === 'topuppaid' || row.kind === 'topupproblem') {
       const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
@@ -149,8 +165,9 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
         hasProof('topup_id') ? '📎 Screenshot attached' : '⏳ No screenshot yet',
         `⏰ ${stamp(r.created_at)}`,
       ];
-      return `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\n${lines.join('\n')}\n\nCheck the money arrived, then approve.`
-        + link('/admin/payments#topups', 'Open Payments') + link(`/admin/customers/${r.user_id}`, 'Open customer');
+      return { single: true, kind: 'topup', markup: topupButtons(r.id),
+        text: `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\n${lines.join('\n')}\n\nCheck the money arrived, then tap Approve.`
+        + link('/admin/payments#topups', 'Open Payments') + link(`/admin/customers/${r.user_id}`, 'Open customer') };
     }
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.ref_id);
     if (!o) return null;
@@ -185,7 +202,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       const parts = []; const ids = []; let size = 0;
       const first = messageFor(rows[0], cfg);
       if (first && first.single) { // a product message goes alone, with its button
-        if (!(await send(first.text, 'product', first.markup)).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
+        if (!(await send(first.text, first.kind || 'product', first.markup)).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
         drop.run(rows[0].id);
         continue;
       }
@@ -300,7 +317,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
   const start = () => { if (configured && !timer) { timer = setInterval(() => { scan(); dailyTick().catch((e) => log(`Daily summary failed: ${clean(e.message)}`)); }, 60 * 1000); timer.unref(); } };
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
 
-  return { configured, chatId, queue, scan, idle, send, testMessage, report, summaryText, sendSummary, dailyTick, start, stop, last: () => last, DEFAULT_THRESHOLD };
+  return { configured, chatId, api, topupButtons, queue, scan, idle, send, testMessage, report, summaryText, sendSummary, dailyTick, start, stop, last: () => last, DEFAULT_THRESHOLD };
 }
 
 module.exports = { createNotifier, DEFAULT_THRESHOLD, isPublicUrl };

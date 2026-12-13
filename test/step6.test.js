@@ -315,7 +315,7 @@ test('the top-up message tells who asked, how to reach them, the reference, bonu
   notifier.queue('topup', id); notifier.scan(); await notifier.idle();
   const text = tgSent.find((x) => /Top-up request #/.test(x));
   assert.match(text, new RegExp(`^💰 <b>Top-up request #${id}</b>: \\$10\\.00\\n👤 Dara · buyer@gmail\\.com\\n📞 012345678 · @dara\\n💳 ACLEDA / KHQR · Ref <code>TU-7KQ2</code>\\n🎁 Bonus \\+\\$0\\.50 \\(5%\\) when approved\\n💼 Balance \\$2\\.50 → \\$13\\.00 after approval\\n🆕 First top-up from this customer\\n⏳ No screenshot yet\\n⏰ `));
-  assert.match(text, /Check the money arrived, then approve\.$/); // no links: the test shop has no https address
+  assert.match(text, /Check the money arrived, then tap Approve\.$/); // no links: the test shop has no https address
   assert.ok(b);
 });
 

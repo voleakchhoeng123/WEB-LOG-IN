@@ -7,7 +7,7 @@ const env = process.env;
 const cents = (v, fallback) => parseUsd(v) ?? fallback; // "1.5" -> 150
 const { ensureDefaultAdmin } = require('./src/admin');
 
-const { app, mailer, db, notifier, health, backups, expireUnpaid, checkKhqr } = createApp({
+const { app, mailer, db, notifier, health, backups, expireUnpaid, checkKhqr, tgActions } = createApp({
   baseUrl: env.BASE_URL,
   sessionSecret: env.SESSION_SECRET,
   dbFile: env.DB_FILE,
@@ -40,6 +40,7 @@ const server = app.listen(port, () => {
     ? `Emails are sent from ${env.GMAIL_USER}`
     : 'GMAIL_USER not set: reset emails are printed here in the console instead of sent.');
   notifier.start(); // stock alerts to Telegram, if the bot is set up in .env
+  tgActions.start(); // the Approve / Reject buttons under Telegram top-up messages
   console.log(notifier.configured ? 'Telegram alerts are on.' : 'Telegram alerts are off (no TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID).');
   // Cancel unpaid orders on time even when nobody is browsing the shop.
   const expire = () => { try { expireUnpaid(); } catch (err) { console.error('Could not cancel unpaid orders:', err.message); } };
