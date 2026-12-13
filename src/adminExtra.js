@@ -13,7 +13,7 @@ const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
 const LOW = 5;
 const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 
-function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
+function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`; // % and _ typed by the admin are just letters
@@ -230,7 +230,7 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     const after = settings.notifications();
     if (JSON.stringify(before) !== JSON.stringify(after)) {
       const on = (v) => (v ? 'on' : 'off');
-      activity.log(req.user.id, 'notify.settings', { state: `stock ${after.enabled ? `on, low at ${after.threshold}` : 'off'}; orders ${on(after.orders)}; top-ups ${on(after.topups)}; stock added ${on(after.restock)}; price ${on(after.price)}` });
+      activity.log(req.user.id, 'notify.settings', { state: `stock ${after.enabled ? `on, low at ${after.threshold}` : 'off'}; orders ${on(after.orders)}; top-ups ${on(after.topups)}; stock added ${on(after.restock)}; price ${on(after.price)}; daily summary ${after.daily ? `at ${after.dailyHour}:00` : 'off'}` });
     }
     flash(req, 'success', t('Saved.'));
     notifier.scan(); // a new level may already apply to some products
@@ -244,6 +244,13 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     res.redirect('/admin/notifications');
   });
 
+  app.post('/admin/notifications/summary', requireAdmin, async (req, res) => {
+    if (!notifier.configured) { flash(req, 'error', t('Telegram is not set up yet. Follow the steps on this page.')); return res.redirect('/admin/notifications'); }
+    const r = await notifier.sendSummary();
+    flash(req, r.ok ? 'success' : 'error', r.ok ? t("Today's summary was sent to Telegram.") : t('Telegram refused the message: {error}', { error: r.error }));
+    res.redirect('/admin/notifications');
+  });
+
   app.post('/admin/notifications/report', requireAdmin, async (req, res) => {
     if (!notifier.configured) { flash(req, 'error', t('Telegram is not set up yet. Follow the steps on this page.')); return res.redirect('/admin/notifications'); }
     const r = await notifier.report();
@@ -251,19 +258,40 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     res.redirect('/admin/notifications');
   });
 
-  // ---------- Promotions: the lifetime top-up bonus ----------
-  app.get('/admin/promotions', requireAdmin, (req, res) =>
-    res.send(render(req, 'Promotions & Coupons', av.promotions({ bonus: settings.topupBonus(), csrf: csrfToken(req) }))));
+  // ---------- Promotions: the lifetime top-up bonus, and coupon codes ----------
+  const promoPage = (req, res, extra = {}, status = 200) => res.status(status).send(render(req, 'Promotions & Coupons', av.promotions({
+    bonus: settings.topupBonus(), coupons: coupons.list(), csrf: csrfToken(req), ...extra })));
+  app.get('/admin/promotions', requireAdmin, (req, res) => promoPage(req, res));
 
   app.post('/admin/promotions', requireAdmin, (req, res) => {
     const r = settings.saveTopupBonus(req.body);
-    if (r.errors) {
-      return res.status(400).send(render(req, 'Promotions & Coupons', av.promotions({
-        bonus: settings.topupBonus(), values: r.values, errors: r.errors, csrf: csrfToken(req) })));
-    }
+    if (r.errors) return promoPage(req, res, { values: r.values, errors: r.errors }, 400);
     if (r.changed) activity.log(req.user.id, 'promo.topup_bonus', { state: r.bonus.enabled ? `${r.bonus.pct}%` : 'off' });
     flash(req, 'success', r.bonus.enabled ? t('Saved. Every top-up now gets {pct}% extra.', { pct: r.bonus.pct }) : t('Saved. The top-up bonus is turned off.'));
     res.redirect('/admin/promotions');
+  });
+
+  app.post('/admin/promotions/coupons', requireAdmin, (req, res) => {
+    const r = coupons.read(req.body);
+    if (r.errors) return promoPage(req, res, { couponValues: r.values, couponErrors: r.errors }, 400);
+    coupons.create(r.row);
+    activity.log(req.user.id, 'coupon.created', { code: r.row.code });
+    flash(req, 'success', t('Coupon {code} created. Customers can use it at checkout now.', { code: r.row.code }));
+    res.redirect('/admin/promotions#coupons');
+  });
+  app.post('/admin/promotions/coupons/:id/:action', requireAdmin, (req, res) => {
+    const c = toId(req.params.id) && coupons.one(toId(req.params.id));
+    const action = req.params.action;
+    if (!c || !['on', 'off', 'delete'].includes(action)) return notFound(req, res);
+    if (action === 'delete') {
+      if (coupons.remove(c.id)) { activity.log(req.user.id, 'coupon.deleted', { code: c.code }); flash(req, 'success', t('Coupon {code} deleted.', { code: c.code })); }
+      else flash(req, 'error', t('Coupon {code} was used on orders, so it can only be turned off.', { code: c.code }));
+    } else {
+      coupons.setActive(c.id, action === 'on');
+      activity.log(req.user.id, action === 'on' ? 'coupon.on' : 'coupon.off', { code: c.code });
+      flash(req, 'success', action === 'on' ? t('Coupon {code} is on.', { code: c.code }) : t('Coupon {code} is off. Customers can no longer use it.', { code: c.code }));
+    }
+    res.redirect('/admin/promotions#coupons');
   });
 
   // ---------- Sequence: how order numbers and top-up references look ----------

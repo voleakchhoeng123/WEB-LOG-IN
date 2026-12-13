@@ -40,7 +40,7 @@ function sourceKeys() {
     new RegExp(`errors: \\[${lit}`, 'g'),
     new RegExp(`\\bkey: ${lit}`, 'g'),
   ];
-  for (const f of ['app', 'shop', 'views', 'shopViews', 'adminViews', 'adminExtra', 'settings', 'account', 'accountViews', 'staffViews', 'staffRoutes', 'notices', 'proofs']) {
+  for (const f of ['app', 'shop', 'views', 'shopViews', 'adminViews', 'adminExtra', 'settings', 'account', 'accountViews', 'staffViews', 'staffRoutes', 'notices', 'proofs', 'coupons', 'photos']) {
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', `${f}.js`), 'utf8');
     for (const re of res) for (const m of src.matchAll(re)) keys.add((m[1] ?? m[2]).replace(/\\'/g, "'"));
   }
@@ -57,6 +57,8 @@ test('every English string in the code has a Khmer translation', () => {
     ...PERMISSIONS.map((p) => p.label), ...Object.values(ROLES).flatMap((r) => [r.label, r.blurb]), 'Custom', 'Everything, including staff',
     'Please choose a role.', 'Pick at least one thing this person can open.', // returned by the staff form, translated where shown
     'An expiry date is not a real date. Use YYYY-MM-DD, like 2026-12-31.', 'An expiry date has already passed.',
+    'That coupon code is not valid.', 'That coupon code has expired.', 'That coupon code has been used up.', 'You have already used this coupon code.',
+    'This coupon needs an order of at least {min}.', 'This order is too small for this coupon.', // returned by coupons.check, translated where shown
     'Item marked as expired. Stock is now {stock}.', 'Item is available again. Stock is now {stock}.',
     ...['Waiting for the shop', 'Approved', 'Rejected', 'Cancelled', 'Top-up', 'Order payment', 'Refund', 'Change by the shop']]); // chosen in code, not written inside t() // the last two are chosen in code, not written inside t()
   assert.ok(all.size > 100, `only found ${all.size} strings; the scanner may be broken`);

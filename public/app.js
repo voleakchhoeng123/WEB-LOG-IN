@@ -275,7 +275,7 @@
   });
 })();
 
-// Payment screenshots: a large phone photo is made smaller before it is sent. If the browser cannot, the original goes.
+// Payment screenshots and product photos: a large phone photo is made smaller before it is sent. If the browser cannot, the original goes.
 (function () {
   if (!window.createImageBitmap || !window.DataTransfer) return;
   var MAX_SIDE = 1600, SMALL = 500 * 1024;
@@ -294,7 +294,7 @@
         canvas.toBlob(function (blob) {
           if (!blob || blob.size >= file.size || input.files[0] !== file) return;
           var box = new DataTransfer();
-          box.items.add(new File([blob], 'payment.jpg', { type: 'image/jpeg' }));
+          box.items.add(new File([blob], input.getAttribute('data-shrink-name') || 'payment.jpg', { type: 'image/jpeg' }));
           input.files = box.files;
         }, 'image/jpeg', 0.82);
       }).catch(function () { /* not a picture the browser can read: the server will say so */ });

@@ -394,11 +394,28 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   request. You see it on the order page and on Payments; only that customer and staff with Orders or Payments access can
   open it. An order with a screenshot is not auto-cancelled: check it and mark it paid, or cancel it yourself.
   Screenshots are stored in the database, so your backups include them and grow with them.
+- **Product photos:** on the product form choose a picture (JPG, PNG or WebP, up to 5 MB; big phone photos are made
+  smaller in the browser first). It is stored in the database (backups include it) and shown in the shop at
+  `/photos/<id>`. Tick *Remove this photo* to take it off. An uploaded photo wins over the optional https image link.
+- **Coupons** (`/admin/promotions`, *Coupons*): create a code (3–20 letters or numbers) for a **percent off** (1–90%)
+  or an **amount off**, with an optional minimum order, total number of uses and last day (Cambodia time). Customers
+  type it at checkout and press **Apply** to see the discount; it comes off the products, never delivery, and
+  something is always left to pay. Each customer can use a code once; a cancelled order gives the use back. A used
+  code can only be turned off (old orders keep showing it); an unused one can be deleted. The order, Orders list and
+  CSV show the code and discount. Needs the *Promotions* permission.
+- **Order search and CSV** (`/admin/orders`): search by order number (`#00012` or `12`), customer name, phone
+  (`012 345 678` or `+855 ...`), email, Telegram contact, player ID or coupon; filter by status and dates; 50 orders a
+  page. **Download CSV** gives the same list as a spreadsheet (Excel / Google Sheets; Khmer stays readable, and a cell
+  that looks like a formula is made plain text). Each download is in the Activity Logs.
+- **Daily summary on Telegram** (`/admin/notifications`, *Daily summary*): every evening (9 PM Cambodia time by
+  default; choose the hour) one message with the day's orders placed, paid orders and sales, coupon discounts,
+  cancellations, top-ups approved, new customers, what is still waiting and how many products are low. Counts and
+  totals only. Sent once a day, even across restarts; **Send today's summary now** sends it on demand.
 - **Activity Logs** (`/admin/activity`): read-only record of important admin changes (sign-ins, product and
   price changes, stock and items, order status and delivery, payment settings, customer suspension,
   categories), newest first, filterable.
 
-Not built yet (later phases): coupons, refunds, support tickets, reports, suppliers, API integrations, a Settings page, and a card / PayWay gateway (needs
+Not built yet (later phases): refunds, support tickets, reports, suppliers, API integrations, a Settings page, and a card / PayWay gateway (needs
 merchant credentials).
 
 ### Customer account and balance

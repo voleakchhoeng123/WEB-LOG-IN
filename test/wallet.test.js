@@ -994,7 +994,7 @@ test('the Promotions page: admins only, validated, in More, with a live example,
   const page = (await a.req('/admin/promotions')).html;
   assert.match(page, /<h1>Promotions &amp; Coupons<\/h1>/); assert.match(page, /<p class="back-row"><a class="btn ghost small" href="\/admin\/more">← More<\/a><\/p>/);
   assert.match(page, /name="enabled" value="1" checked/); assert.match(page, /name="pct"[^>]*value="5"/);
-  assert.match(page, /There is no end date/); assert.match(page, /Coupons are coming later/);
+  assert.match(page, /There is no end date/); assert.match(page, /New coupon/);
   assert.match((await a.req('/admin/more')).html, /<li><a href="\/admin\/promotions"><span>Promotions &amp; Coupons<\/span>/);
   for (const bad of ['0', '51', 'abc', '-1', '5%', '']) {
     const r = await a.submit('/admin/promotions', null, { enabled: '1', pct: bad });

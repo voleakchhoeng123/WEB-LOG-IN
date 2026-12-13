@@ -27,6 +27,8 @@ const { normalizePhone } = require('./phone');
 const { createProofs, registerProofs } = require('./proofs');
 const { qrSvg } = require('./khqr');
 const { createKhqrPay } = require('./khqrPay');
+const { createPhotos, registerPhotos, imageOf } = require('./photos');
+const { createCoupons, normCode } = require('./coupons');
 
 function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, bakong: bakongCfg = {} }) {
   const q = {
@@ -57,7 +59,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     takeStock: db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?'),
     giveStock: db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?'),
     insertOrder: db.prepare(`INSERT INTO orders (user_id, payment_method, subtotal_cents, delivery_cents, total_cents, khr_rate,
-      ship_name, ship_phone, ship_province, ship_address, note, is_digital, contact, account_info, fee_cents, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      ship_name, ship_phone, ship_province, ship_address, note, is_digital, contact, account_info, fee_cents, coupon_code, discount_cents, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     setDelivery: db.prepare('UPDATE orders SET delivery_info = ? WHERE id = ?'),
     setStock: db.prepare('UPDATE products SET stock = ? WHERE id = ?'),
     addStock: db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?'),
@@ -94,8 +97,6 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     order: db.prepare('SELECT o.*, u.email, u.name AS user_name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?'),
     items: db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id'),
     myOrders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100'),
-    allOrders: db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 200'),
-    ordersByStatus: db.prepare('SELECT * FROM orders WHERE status = ? ORDER BY id DESC LIMIT 200'),
     setStatus: db.prepare('UPDATE orders SET status = ? WHERE id = ?'),
     setPaidAt: db.prepare('UPDATE orders SET paid_at = ?, paid_by = ? WHERE id = ? AND paid_at IS NULL'), // only the first time
   };
@@ -105,6 +106,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   const activity = createActivity(db);
   const wallet = createWallet(db);
   const proofs = createProofs(db);
+  const photos = createPhotos(db);
+  registerPhotos(app, { photos });
+  const coupons = createCoupons(db);
   // Read on every request, so a change on the Payments page applies straight away.
   const methods = () => PAYMENT_ORDER.filter((m) => settings.payments()[m].enabled);
   // Digital orders have nothing to ship, so no address or delivery fee, and cash on delivery makes no sense.
@@ -168,6 +172,12 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const balance = wallet.balance(req.user.id);
     const total = subtotal + (digital ? 0 : Math.min(shop.deliveryPhnomPenh, shop.deliveryProvince));
     return { balance, enough: balance >= total, need: Math.max(0, total - balance) };
+  };
+  // The coupon typed at checkout, checked against this cart: { code, discount, coupon } or { code, discount: 0, error }.
+  const couponFor = (req, code, subtotal) => {
+    if (!code) return { code: '', discount: 0 };
+    const r = coupons.check(code, req.user.id, subtotal);
+    return r.error ? { code, discount: 0, error: t(r.error, { min: usd(r.min || 0) }) } : { code: r.coupon.code, discount: r.discount, coupon: r.coupon };
   };
   const allDigital = (lines) => lines.length > 0 && lines.every((l) => l.product.is_digital);
   // A game top-up cannot be delivered without the player's ID.
@@ -341,7 +351,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const digital = allDigital(lines);
     res.send(render(req, 'Checkout', sv.checkout({
       lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: methodsFor(digital), fees: feesInfo,
-      digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital),
+      digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital), coupon: { code: '', discount: 0 },
       values: { name: req.user.name, phone: req.user.phone || '', contact: req.user.contact || '', province: req.user.province || '', address: req.user.address || '' } })));
   });
 
@@ -354,13 +364,21 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const v = {
       name: text(req.body.name), phone: text(req.body.phone), province: text(req.body.province),
       address: text(req.body.address), contact: text(req.body.contact), account_id: text(req.body.account_id), note: text(req.body.note),
-      payment: text(req.body.payment),
+      payment: text(req.body.payment), coupon: normCode(req.body.coupon).slice(0, 40),
     };
-    const step = text(req.body.step); // '' = Place order, 'confirm' = Confirm and pay, 'edit' = back to the form
-    if (step === 'edit') { // from the review page: show the form again with what was typed (nothing is checked or paid)
-      return res.send(render(req, 'Checkout', sv.checkout({
-        lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), fees: feesInfo, digital,
-        needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital), values: v })));
+    const subtotal = sumLines(lines);
+    const coupon = couponFor(req, v.coupon, subtotal);
+    const formPage = (errors = [], status = 200) => res.status(status).send(render(req, 'Checkout', sv.checkout({
+      lines, subtotal, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), fees: feesInfo, digital,
+      needsAccountId: needsAccountId(lines), wallet: walletInfo(req, subtotal - coupon.discount, digital), values: v, coupon, errors })));
+    // '' = Place order, 'confirm' = Confirm and pay, 'edit' = back to the form, 'apply' = check the coupon code
+    const step = text(req.body.step);
+    if (step === 'edit') return formPage(); // from the review page: show the form again with what was typed (nothing is checked or paid)
+    if (step === 'apply') { // only the coupon is checked; nothing is ordered
+      if (!v.coupon) return formPage(['Please type a coupon code.'], 400);
+      if (coupon.error) return formPage([coupon.error], 400);
+      flash(req, 'success', t('Coupon {code} applied: {amount} off.', { code: coupon.code, amount: usd(coupon.discount) }));
+      return formPage();
     }
     const errors = [];
     if (!v.name || v.name.length > 80) errors.push('Please enter your full name (up to 80 characters).');
@@ -375,31 +393,28 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const wantsId = needsAccountId(lines);
     if (wantsId && (v.account_id.length < 3 || v.account_id.length > 100)) errors.push('Please enter your game or player ID (3–100 characters).');
     if (v.note.length > 300) errors.push('Your note is too long (300 characters at most).');
+    if (coupon.error) errors.push(coupon.error);
+    const delivery = digital ? 0 : deliveryFee(v.province);
+    const discount = coupon.discount;
+    const orderTotal = subtotal - discount + delivery;
     if (!allowed.includes(v.payment)) errors.push('Please choose a payment method.');
-    else if (v.payment === 'wallet' && wallet.balance(req.user.id) < sumLines(lines) + (digital ? 0 : deliveryFee(v.province))) {
+    else if (v.payment === 'wallet' && wallet.balance(req.user.id) < orderTotal) {
       errors.push('Your account balance is not enough for this order. Please top up first.');
     }
-    if (errors.length) {
-      return res.status(400).send(render(req, 'Checkout', sv.checkout({
-        lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), fees: feesInfo, digital,
-        needsAccountId: wantsId, wallet: walletInfo(req, sumLines(lines), digital), values: v, errors })));
-    }
+    if (errors.length) return formPage(errors, 400);
 
     // Paying from the balance takes money at once, so it needs a second, deliberate step: the review page.
     // Placing the order never pays by itself; only "Confirm and pay" does, and only for the total that was on screen.
-    const orderTotal = sumLines(lines) + (digital ? 0 : deliveryFee(v.province));
     if (v.payment === 'wallet' && (step !== 'confirm' || Number(req.body.expect) !== orderTotal)) {
       return res.send(render(req, 'Confirm your order', sv.checkoutConfirm({
-        lines, subtotal: sumLines(lines), delivery: orderTotal - sumLines(lines), total: orderTotal, balance: wallet.balance(req.user.id),
+        lines, subtotal, discount, coupon: coupon.code, delivery, total: orderTotal, balance: wallet.balance(req.user.id),
         values: v, digital, rate, csrf: csrfToken(req),
         errors: step === 'confirm' ? ['The total changed. Please check it and confirm again.'] : [] })));
     }
 
-    const subtotal = sumLines(lines);
-    const delivery = digital ? 0 : deliveryFee(v.province);
     // The payment fee is worked out now and kept with the order, so a later change of the fee never rewrites old profit.
     const feePct = settings.payments()[v.payment]?.fee || 0;
-    const fee = Math.round(((subtotal + delivery) * feePct) / 100);
+    const fee = Math.round((orderTotal * feePct) / 100);
     let orderId;
     try {
       orderId = tx(() => {
@@ -409,9 +424,13 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
             throw new ShopError(t('Sorry, "{name}" just ran out of stock. Please update your cart.', { name: productNames(l.product).main }));
           }
         }
-        const { lastInsertRowid } = q.insertOrder.run(req.user.id, v.payment, subtotal, delivery, subtotal + delivery, rate,
+        if (coupon.code) { // checked again here: the last use of a limited code cannot be taken by two orders at once
+          const again = coupons.check(coupon.code, req.user.id, subtotal);
+          if (again.error || again.discount !== discount) throw new ShopError(again.error ? t(again.error, { min: usd(again.min || 0) }) : t('The total changed. Please check it and confirm again.'));
+        }
+        const { lastInsertRowid } = q.insertOrder.run(req.user.id, v.payment, subtotal, delivery, orderTotal, rate,
           v.name, phone, digital ? '' : v.province, digital ? '' : v.address, v.note, digital ? 1 : 0, digital ? v.contact : '',
-          wantsId ? v.account_id : '', fee, Date.now());
+          wantsId ? v.account_id : '', fee, coupon.code || null, discount, Date.now());
         for (const l of lines) q.insertItem.run(lastInsertRowid, l.product.id, l.product.name, l.product.name_km, l.product.price_cents, l.qty, l.product.cost_cents);
         // Products delivered from a list: take the next unused links/codes for this order (oldest first).
         for (const l of lines.filter((x) => x.product.delivery_mode === 'items')) {
@@ -422,7 +441,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
         }
         // Paid from the balance: take the money and mark the order paid in the same step, so it can never be half done.
         if (v.payment === 'wallet') {
-          const spent = wallet.move(req.user.id, -(subtotal + delivery), 'spend', { ref: `order:${Number(lastInsertRowid)}` });
+          const spent = wallet.move(req.user.id, -orderTotal, 'spend', { ref: `order:${Number(lastInsertRowid)}` });
           if (spent === null) throw new ShopError(t('Your account balance is not enough for this order. Please top up first.'));
           q.setStatus.run('paid', lastInsertRowid);
           q.setPaidAt.run(Date.now(), null, lastInsertRowid);
@@ -515,10 +534,61 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     res.send(render(req, 'Dashboard', sv.adminDashboard({ d: data, rate })));
   });
 
+  // The Orders list: search (order number, name, phone, email, contact, coupon), status, dates, 50 a page.
+  // Each filter maps to fixed SQL; only the values are bound.
+  const ORDERS_PAGE = 50;
+  const KH = 7 * 3600 * 1000; // Cambodia time, for the date filters
+  const dayStart = (v) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(v)); const ms = m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) - KH : NaN; return Number.isNaN(ms) ? null : ms; };
+  function orderFilters(query) {
+    const f = { q: text(query.q).slice(0, 80), status: STATUSES.includes(query.status) ? query.status : '', from: '', to: '' };
+    const where = []; const params = [];
+    if (f.status) { where.push('o.status = ?'); params.push(f.status); }
+    if (f.q) {
+      const like = `%${f.q.replace(/[\\%_]/g, '\\$&')}%`;
+      const digits = f.q.replace(/\D/g, '');
+      // "#00012", "12" or "TOPUP-12" find order 12; a phone typed with spaces still matches.
+      const id = /^[^\d]{0,10}\d{1,9}$/.test(f.q.replace(/\s/g, '')) ? Number(digits) : -1;
+      where.push(`(o.id = ? OR o.ship_name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\' OR o.contact LIKE ? ESCAPE '\\'
+        OR o.coupon_code LIKE ? ESCAPE '\\' OR o.account_info LIKE ? ESCAPE '\\'${digits.length >= 6 ? ' OR o.ship_phone LIKE ?' : ''})`);
+      params.push(id, like, like, like, like, like, ...(digits.length >= 6 ? [`%${digits.replace(/^855/, '').replace(/^0/, '')}%`] : []));
+    }
+    const from = dayStart(query.from); const to = dayStart(query.to);
+    if (from !== null) { f.from = text(query.from); where.push('o.created_at >= ?'); params.push(from); }
+    if (to !== null) { f.to = text(query.to); where.push('o.created_at < ?'); params.push(to + 24 * 3600 * 1000); }
+    return { f, sql: `FROM orders o JOIN users u ON u.id = o.user_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`, params };
+  }
+  // The query string for the same filters (for page links and the download).
+  const filterQs = (f, extra = {}) => new URLSearchParams(Object.entries({ ...f, ...extra }).filter(([, v]) => v !== '' && v !== 1)).toString();
+
   app.get('/admin/orders', requireAdmin, (req, res) => {
-    const filter = STATUSES.includes(req.query.status) ? req.query.status : '';
-    const orders = filter ? q.ordersByStatus.all(filter) : q.allOrders.all();
-    res.send(render(req, 'Orders', sv.adminOrders({ orders, csrf: csrfToken(req), filter, withProof: new Set(orders.filter((o) => o.status === 'pending' && proofs.ofOrder(o.id)).map((o) => o.id)) })));
+    const { f, sql, params } = orderFilters(req.query);
+    const total = db.prepare(`SELECT COUNT(*) AS n ${sql}`).get(...params).n;
+    const pages = Math.max(1, Math.ceil(total / ORDERS_PAGE));
+    const page = Math.min(pages, Math.max(1, parseInt(req.query.page, 10) || 1));
+    const orders = db.prepare(`SELECT o.*, u.email ${sql} ORDER BY o.id DESC LIMIT ? OFFSET ?`).all(...params, ORDERS_PAGE, (page - 1) * ORDERS_PAGE);
+    res.send(render(req, 'Orders', sv.adminOrders({ orders, csrf: csrfToken(req), filter: f.status, filters: f, total, page, pages,
+      qs: (extra) => filterQs(f, extra), withProof: new Set(orders.filter((o) => o.status === 'pending' && proofs.ofOrder(o.id)).map((o) => o.id)) })));
+  });
+
+  // The same list as a spreadsheet (CSV) for Excel or Google Sheets. Khmer names stay readable (UTF-8 with a BOM).
+  app.get('/admin/orders/export.csv', requireAdmin, (req, res) => {
+    const { f, sql, params } = orderFilters(req.query);
+    const rows = db.prepare(`SELECT o.*, u.email ${sql} ORDER BY o.id DESC LIMIT 20000`).all(...params);
+    const items = db.prepare('SELECT name, qty FROM order_items WHERE order_id = ? ORDER BY id');
+    // A cell starting with = + - @ could run as a formula in a spreadsheet, so it is made plain text.
+    const cell = (v) => { let x = String(v ?? ''); if (/^[=+\-@\t\r]/.test(x)) x = `'${x}`; return /[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+    const money = (c) => (c / 100).toFixed(2);
+    const stamp = (ms) => (ms ? new Date(ms + KH).toISOString().slice(0, 16).replace('T', ' ') : '');
+    const head = ['Order', 'Date (Cambodia)', 'Status', 'Customer', 'Email', 'Phone', 'Contact', 'Province', 'Items', 'Subtotal USD', 'Coupon', 'Discount USD',
+      'Delivery USD', 'Total USD', 'Payment', 'Paid at', 'Note'];
+    const lines = rows.map((o) => [orderNo(o.id), stamp(o.created_at), o.status, o.ship_name, o.email, o.ship_phone, o.contact, o.ship_province,
+      items.all(o.id).map((i) => `${i.name} x${i.qty}`).join('; '), money(o.subtotal_cents), o.coupon_code || '', money(o.discount_cents || 0),
+      money(o.delivery_cents), money(o.total_cents), PAYMENT_LABEL[o.payment_method] || o.payment_method, stamp(o.paid_at), o.note].map(cell).join(','));
+    activity.log(req.user.id, 'orders.export', { n: rows.length });
+    const day = new Date(Date.now() + KH).toISOString().slice(0, 10);
+    res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="orders-${day}${f.status ? `-${f.status}` : ''}.csv"`,
+      'Cache-Control': 'no-store' });
+    res.send(`\uFEFF${[head.join(','), ...lines].join('\r\n')}\r\n`);
   });
 
   app.post('/admin/orders/:id/status', requireAdmin, (req, res) => {
@@ -645,6 +715,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   app.post('/admin/products', requireAdmin, (req, res) => {
     const { errors, values, cents, category, cost } = readProduct(req.body, { isNew: true });
+    const badPhoto = photos.check(req.file);
+    if (badPhoto) errors.push(badPhoto);
     if (errors.length) {
       return res.status(400).send(render(req, 'Add product', sv.adminProductForm({ csrf: csrfToken(req), values, errors, categories: q.categoriesAll.all() })));
     }
@@ -658,6 +730,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     }
     const { lastInsertRowid } = q.insertProduct.run(values.name, values.name_km || null, values.description, cents,
       mode === 'items' ? 0 : Number(values.stock), values.image_url || null, values.active ? 1 : 0, ...typeColumns(type), mode, category, cost, Date.now());
+    if (req.file?.size) photos.save(Number(lastInsertRowid), req.file);
     activity.log(req.user.id, 'product.created', { name: values.name });
     if (mode === 'items') {
       // Stay in Products. If no list was pasted, point to Add stock (next to the product).
@@ -676,7 +749,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   app.get('/admin/products/:id/edit', requireAdmin, (req, res) => {
     const p = toId(req.params.id) && q.product.get(toId(req.params.id));
     if (!p) return notFound(req, res);
-    res.send(render(req, 'Edit product', sv.adminProductForm({ csrf: csrfToken(req), id: p.id, values: {
+    res.send(render(req, 'Edit product', sv.adminProductForm({ csrf: csrfToken(req), id: p.id, photo: p.photo_at ? imageOf(p) : '', values: {
       name: p.name, name_km: p.name_km || '', description: p.description, price: (p.price_cents / 100).toFixed(2),
       stock: p.stock, image_url: p.image_url || '', active: !!p.active, type: productTypeKey(p), delivery: p.delivery_mode,
       category_id: p.category_id ?? '', cost: p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2) }, categories: q.categoriesAll.all() })));
@@ -686,9 +759,11 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const p = toId(req.params.id) && q.product.get(toId(req.params.id));
     if (!p) return notFound(req, res);
     const { errors, values, cents, category, categoryGiven, cost, costGiven } = readProduct(req.body, { isNew: false });
+    const badPhoto = photos.check(req.file);
+    if (badPhoto) errors.push(badPhoto);
     if (errors.length) {
       return res.status(400).send(render(req, 'Edit product',
-        sv.adminProductForm({ csrf: csrfToken(req), id: p.id, values: { ...values, stock: p.stock, type: values.type || productTypeKey(p), delivery: values.delivery || p.delivery_mode }, errors, categories: q.categoriesAll.all() })));
+        sv.adminProductForm({ csrf: csrfToken(req), id: p.id, photo: p.photo_at ? imageOf(p) : '', values: { ...values, stock: p.stock, type: values.type || productTypeKey(p), delivery: values.delivery || p.delivery_mode }, errors, categories: q.categoriesAll.all() })));
     }
     // A "stock" value sent with this form is ignored on purpose.
     const type = values.type || productTypeKey(p);
@@ -703,6 +778,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
         if (now !== p.stock) q.insertStockLog.run(p.id, req.user.id, p.stock, now, Date.now());
       }
     });
+    if (req.file?.size) photos.save(p.id, req.file);
+    else if (req.body.remove_photo === '1') photos.remove(p.id);
     activity.log(req.user.id, 'product.edited', { name: values.name });
     if (cents !== p.price_cents) { activity.log(req.user.id, 'product.price', { name: values.name, old: usd(p.price_cents), new: usd(cents) }); notifier.queue('price', p.id, { old: p.price_cents, new: cents }); }
     flash(req, 'success', t('Product saved.'));
@@ -982,7 +1059,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, khqrStatus: khqrPay.status });
+  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, khqrStatus: khqrPay.status });
 }
 
 module.exports = { registerShop, normalizePhone };

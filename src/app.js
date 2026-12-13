@@ -18,6 +18,7 @@ const { createSettings } = require('./settings');
 const { createActivity } = require('./activity');
 const { createNotices } = require('./notices');
 const { uploadParser, MAX_PROOF } = require('./proofs');
+const { photoParser, MAX_PHOTO } = require('./photos');
 
 const RESET_TTL_MS = 60 * 60 * 1000; // reset links work for 1 hour
 const BCRYPT_ROUNDS = 12;
@@ -101,6 +102,9 @@ function createApp(config = {}) {
   // Payment screenshots arrive as file uploads; only signed-in customers, only on the upload addresses.
   app.use(uploadParser((req, res) => res.status(413).send(render(req, 'Error', views.message({
     heading: 'That file is too big', text: t('Please go back and choose a picture smaller than {n} MB.', { n: MAX_PROOF / 1024 / 1024 }) })))));
+  // Product photos arrive with the product form; only signed-in admins, only on the product form addresses.
+  app.use(photoParser((req, res) => res.status(413).send(render(req, 'Error', views.message({
+    heading: 'That file is too big', text: t('Please go back and choose a picture smaller than {n} MB.', { n: MAX_PHOTO / 1024 / 1024 }) })))));
 
   // From here on, every request knows its language (cookie, else browser preference, else English).
   // This sits after the body parser and session on purpose: those hand over to us from callbacks.

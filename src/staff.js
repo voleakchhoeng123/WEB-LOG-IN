@@ -53,7 +53,7 @@ const RULES = [
   [/^\/admin\/customers\/\d+\/balance$/, 'balance'],
   [/^\/admin\/customers(\/|$)/, 'customers'],
   [/^\/admin\/(payments|topups|transactions)(\/|$)/, 'payments'],
-  [/^\/admin\/promotions$/, 'promotions'],
+  [/^\/admin\/promotions(\/|$)/, 'promotions'],
   [/^\/admin\/notifications(\/|$)/, 'notifications'],
   [/^\/admin\/(sequence|settings)$/, 'sequence'],
   [/^\/admin\/activity$/, 'activity'],

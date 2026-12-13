@@ -128,7 +128,7 @@ test('the product edit form does not edit stock: it shows it and links to Add st
   const bad = await a.submit(`/admin/products/${productId}/edit`, `/admin/products/${productId}`, { name: '', price: 'x', stock: '777' });
   assert.equal(bad.status, 400);
   assert.match(bad.html, /<strong>25<\/strong>/);
-  assert.doesNotMatch(bad.html, /777/);
+  assert.doesNotMatch(bad.html, /value="777"|>777</); // (not just /777/: the random form token can contain it)
 });
 
 test('a new product still asks for its starting stock', async () => {

@@ -235,11 +235,52 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     return { ...(await send(text, 'report')), count: rows.length };
   }
 
+  // ---------- the daily summary ----------
+  // Today's numbers (Cambodia day), in one message. Counts and totals only: no customer details.
+  const KH = 7 * 3600 * 1000;
+  const dayOf = (ms) => new Date(ms + KH).toISOString().slice(0, 10);
+  function summaryText(now = Date.now()) {
+    const day = dayOf(now);
+    const from = Date.parse(`${day}T00:00:00Z`) - KH; const to = from + 24 * 3600 * 1000;
+    const one = (sql, ...a) => db.prepare(sql).get(...a);
+    const placed = one('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ? AND created_at < ?', from, to).n;
+    const sales = one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents, COALESCE(SUM(discount_cents), 0) AS off FROM orders
+      WHERE status IN ('paid', 'shipped', 'delivered') AND created_at >= ? AND created_at < ?`, from, to);
+    const cancelled = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled' AND created_at >= ? AND created_at < ?", from, to).n;
+    const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM topup_requests WHERE status = 'approved' AND decided_at >= ? AND decided_at < ?", from, to);
+    const signups = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ?', from, to).n;
+    const unpaid = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'").n;
+    const toCheck = one("SELECT COUNT(*) AS n FROM topup_requests WHERE status = 'pending'").n;
+    const low = one('SELECT COUNT(*) AS n FROM products WHERE active = 1 AND stock <= ?', settings.notifications().threshold).n;
+    const rows = [
+      ['Orders placed', String(placed)],
+      ['Paid orders', `${sales.n} · ${money(sales.cents)}`],
+      ...(sales.off ? [['Coupon discounts', money(sales.off)]] : []),
+      ...(cancelled ? [['Cancelled', String(cancelled)]] : []),
+      ['Top-ups approved', `${topups.n} · ${money(topups.cents)}`],
+      ['New customers', String(signups)],
+      ['Waiting now', `${unpaid} unpaid orders · ${toCheck} top-ups to check`],
+      ['Low or out of stock', String(low)],
+    ];
+    return { day, text: `📊 <b>DAILY SUMMARY · ${BRAND}</b>\n${day}\n\n${rows.map(([k, v]) => `${k}: <b>${html(v)}</b>`).join('\n')}${link('/admin', 'Open the dashboard')}` };
+  }
+  const sendSummary = async (now = Date.now()) => send(summaryText(now).text, 'summary');
+  // Once a day, at the chosen hour (Cambodia time) or the first minute after it. Remembered, so a restart never sends it twice.
+  async function dailyTick(now = Date.now()) {
+    const cfg = settings.notifications();
+    if (!configured || !cfg.daily) return false;
+    const hour = new Date(now + KH).getUTCHours();
+    if (hour < cfg.dailyHour || cfg.dailyLast === dayOf(now) || Date.now() < retryAt) return false;
+    const r = await sendSummary(now);
+    if (r.ok) settings.markDailySent(dayOf(now)); else retryAt = Date.now() + RETRY_AFTER;
+    return r.ok;
+  }
+
   // The scan also runs once a minute, so stock that ran low by itself (an item expiring) is noticed too.
-  const start = () => { if (configured && !timer) { timer = setInterval(scan, 60 * 1000); timer.unref(); } };
+  const start = () => { if (configured && !timer) { timer = setInterval(() => { scan(); dailyTick().catch((e) => log(`Daily summary failed: ${clean(e.message)}`)); }, 60 * 1000); timer.unref(); } };
   const stop = () => { if (timer) clearInterval(timer); timer = null; };
 
-  return { configured, chatId, queue, scan, idle, send, testMessage, report, start, stop, last: () => last, DEFAULT_THRESHOLD };
+  return { configured, chatId, queue, scan, idle, send, testMessage, report, summaryText, sendSummary, dailyTick, start, stop, last: () => last, DEFAULT_THRESHOLD };
 }
 
 module.exports = { createNotifier, DEFAULT_THRESHOLD, isPublicUrl };

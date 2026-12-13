@@ -7,6 +7,7 @@ const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_LABEL, PRODUCT_TYPES, TYPE_LA
   STOCK_FILTER_LABEL, STATUS_FILTER_LABEL, DELIVERY_FILTER_LABEL, RANGE_LABEL } = require('./shopData');
 
 const MAX_QTY = 20;
+const { imageOf } = require('./photos');
 const price = (cents, rate) =>
   `<span class="price">${usd(cents)}</span> <span class="khr">≈ ${khr(cents, rate)}</span>`;
 const { orderNo } = require('./numbering'); // how order numbers look is a setting
@@ -24,8 +25,8 @@ const nameBlock = (p, tag = 'h2') => {
   return { main: `<${tag}><a href="/shop/${p.id}">${esc(n.main)}</a></${tag}>`, other: n.other };
 };
 
-const thumb = (p) => (p.image_url
-  ? `<img src="${esc(p.image_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">`
+const thumb = (p) => (imageOf(p)
+  ? `<img src="${esc(imageOf(p))}" alt="" loading="lazy" referrerpolicy="no-referrer">`
   : `<span class="ph" aria-hidden="true">${esc(firstChar(productNames(p).main).toUpperCase())}</span>`);
 
 // A small label naming the kind of digital product (physical products have none).
@@ -340,7 +341,7 @@ const shopViews = {
       </aside>
     </div>`),
 
-  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, fees, digital = false, needsAccountId = false, wallet = null }) => `
+  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, fees, digital = false, needsAccountId = false, wallet = null, coupon = { code: '', discount: 0 } }) => `
     ${backButton('/cart', t('← Cart'))}
     <h1>${t('Checkout')}</h1>
     <div class="split">
@@ -365,6 +366,14 @@ const shopViews = {
             <label class="choice"><input type="radio" name="payment" value="${m}"${(values.payment ? values.payment === m : i === 0 && !(wallet && wallet.enough)) ? ' checked' : ''}>
               <span>${esc(payText(m))}</span></label>`).join('')}
           </div>
+          <div class="field coupon-field">
+            <label for="coupon">${t('Coupon code (optional)')}</label>
+            <div class="add-row">
+              <input id="coupon" name="coupon" type="text" value="${esc(values.coupon ?? '')}" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
+              <button class="btn ghost" name="step" value="apply" formnovalidate>${t('Apply')}</button>
+            </div>
+            ${coupon.discount ? `<p class="ok-text">${t('Coupon {code} applied: {amount} off.', { code: esc(coupon.code), amount: usd(coupon.discount) })}</p>` : ''}
+          </div>
           <button class="btn full">${t('Place order')}</button>
         </form>
       </section>
@@ -373,16 +382,18 @@ const shopViews = {
         <ul class="mini">${lines.map((l) => `<li><span>${esc(productNames(l.product).main)} × ${l.qty}</span><span>${usd(l.total)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(subtotal)],
+          ...(coupon.discount ? [[t('Coupon {code}', { code: esc(coupon.code) }), `<span class="ok-text">−${usd(coupon.discount)}</span>`]] : []),
           [t('Delivery'), digital ? t('Digital: no delivery fee') : `${usd(fees.phnomPenh)} ${esc(t('Phnom Penh'))}<br>${usd(fees.other)} ${t('other provinces')}`],
+          ...(digital ? [[t('Total'), `<strong>${usd(subtotal - coupon.discount)}</strong>`, 'total']] : []),
         ])}
-        <p class="khr-line">${t('Subtotal')} ≈ ${khr(subtotal, rate)}</p>
+        <p class="khr-line">${digital ? t('Total') : t('Subtotal')} ≈ ${khr(subtotal - coupon.discount, rate)}</p>
         ${digital ? '' : `<p class="muted-sm">${t('The delivery fee is added when you place the order.')}</p>`}
       </aside>
     </div>`,
 
   // The review step before money leaves the balance. Nothing has been paid or reserved when this page is shown.
-  checkoutConfirm: ({ lines, subtotal, delivery, total, balance, values, digital, rate, csrf, errors = [] }) => {
-    const hidden = ['name', 'phone', 'province', 'address', 'contact', 'account_id', 'note', 'payment']
+  checkoutConfirm: ({ lines, subtotal, discount = 0, coupon = '', delivery, total, balance, values, digital, rate, csrf, errors = [] }) => {
+    const hidden = ['name', 'phone', 'province', 'address', 'contact', 'account_id', 'note', 'payment', 'coupon']
       .map((k) => `<input type="hidden" name="${k}" value="${esc(values[k] ?? '')}">`).join('');
     return `
     ${backButton('/checkout', t('← Back to checkout'))}
@@ -395,6 +406,7 @@ const shopViews = {
         <ul class="mini">${lines.map((l) => `<li><span>${esc(productNames(l.product).main)} × ${l.qty}</span><span>${usd(l.total)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(subtotal)],
+          ...(discount ? [[t('Coupon {code}', { code: esc(coupon) }), `<span class="ok-text">−${usd(discount)}</span>`]] : []),
           [t('Delivery'), usd(delivery)],
           [t('Total'), `<strong>${usd(total)}</strong>`, 'total'],
         ])}
@@ -447,6 +459,7 @@ const shopViews = {
         <ul class="mini big">${items.map((i) => `<li><span>${esc(productNames(i).main)} × ${i.qty}</span><span>${usd(i.unit_price_cents * i.qty)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(o.subtotal_cents)],
+          ...(o.discount_cents ? [[t('Coupon {code}', { code: esc(o.coupon_code || '') }), `−${usd(o.discount_cents)}`]] : []),
           [t('Delivery'), usd(o.delivery_cents)],
           [t('Total'), `<strong>${usd(o.total_cents)}</strong>`, 'total'],
         ])}
@@ -642,19 +655,39 @@ const shopViews = {
     </section>`;
   },
 
-  adminOrders: ({ orders, filter, withProof = new Set() }) => `
-    <h1>${t('Orders')}</h1>
+  adminOrders: ({ orders, filter, withProof = new Set(), filters = {}, total = orders.length, page = 1, pages = 1, qs = () => '' }) => {
+    const searching = !!(filters.q || filters.from || filters.to);
+    const link = (extra) => { const x = qs(extra); return `/admin/orders${x ? `?${x}` : ''}`; };
+    return `
+    <div class="shop-head"><h1>${t('Orders')}</h1>
+      <div class="head-actions">${total ? `<a class="btn ghost small" href="/admin/orders/export.csv${qs({ page: 1 }) ? `?${qs({ page: 1 })}` : ''}" download>${t('Download CSV')}</a>` : ''}</div></div>
     <p class="page-sub">${t('Look after customer orders: payment, delivery and status.')}</p>
+    <form method="get" action="/admin/orders" class="order-search" role="search">
+      ${filter ? `<input type="hidden" name="status" value="${esc(filter)}">` : ''}
+      <div class="field grow"><label for="oq">${t('Search')}</label>
+        <input id="oq" name="q" type="search" value="${esc(filters.q || '')}" maxlength="80" placeholder="${esc(t('Order number, name, phone, email or coupon'))}" autocomplete="off"></div>
+      <div class="field"><label for="ofrom">${t('From')}</label><input id="ofrom" name="from" type="date" value="${esc(filters.from || '')}"></div>
+      <div class="field"><label for="oto">${t('To')}</label><input id="oto" name="to" type="date" value="${esc(filters.to || '')}"></div>
+      <button class="btn">${t('Search')}</button>
+      ${searching ? `<a class="btn ghost" href="/admin/orders${filter ? `?status=${esc(filter)}` : ''}">${t('Clear')}</a>` : ''}
+    </form>
     <p class="filters">${['', ...STATUSES].map((s) =>
-      `<a class="chip${filter === s ? ' on' : ''}" href="/admin/orders${s ? `?status=${s}` : ''}">${s ? esc(statusText(s)) : t('All')}</a>`).join('')}</p>
-    ${orders.length ? `<div class="card"><div class="table-wrap"><table>
+      `<a class="chip${filter === s ? ' on' : ''}" href="${esc(link({ status: s, page: 1 }))}">${s ? esc(statusText(s)) : t('All')}</a>`).join('')}</p>
+    ${orders.length ? `<p class="muted-sm">${t('Showing {from}–{to} of {n} orders', { from: (page - 1) * 50 + 1, to: (page - 1) * 50 + orders.length, n: total })}</p>
+    <div class="card"><div class="table-wrap"><table>
       <thead><tr><th>${t('Order')}</th><th>${t('Date')}</th><th>${t('Customer')}</th><th>${t('Province')}</th><th>${t('Total')}</th><th>${t('Payment')}</th><th>${t('Status')}</th></tr></thead>
       <tbody>${orders.map((o) => `<tr>
-        <td><a href="/orders/${o.id}">${orderNo(o.id)}</a></td><td>${esc(when(o.created_at))}</td>
+        <td><a href="/orders/${o.id}">${orderNo(o.id)}</a>${o.coupon_code ? `<div class="muted-sm">🏷 ${esc(o.coupon_code)}</div>` : ''}</td><td>${esc(when(o.created_at))}</td>
         <td>${esc(o.ship_name)}<div class="muted-sm">${esc(o.ship_phone)}</div></td><td>${o.is_digital ? esc(t('Digital')) : esc(t(o.ship_province))}</td>
         <td>${usd(o.total_cents)}</td><td>${esc(payText(o.payment_method))}</td>
         <td>${badge(o.status)}${withProof.has(o.id) ? ` <span class="tag auto">📎 ${t('Screenshot')}</span>` : ''}</td></tr>`).join('')}</tbody>
-    </table></div></div>` : `<section class="card solo"><p>${t('No orders.')}</p></section>`}`,
+    </table></div></div>
+    ${pages > 1 ? `<nav class="pager" aria-label="${esc(t('Pages'))}">
+      ${page > 1 ? `<a class="btn ghost small" href="${esc(link({ page: page - 1 }))}">${t('← Newer')}</a>` : '<span></span>'}
+      <span class="muted-sm">${t('Page {n} of {total}', { n: page, total: pages })}</span>
+      ${page < pages ? `<a class="btn ghost small" href="${esc(link({ page: page + 1 }))}">${t('Older →')}</a>` : '<span></span>'}
+    </nav>` : ''}` : `<section class="card solo"><p>${searching ? t('No orders match your search.') : t('No orders.')}</p></section>`}`;
+  },
 
   adminProducts: ({ products, rate, filters = {}, filtersActive = false, categories = [], total = products.length }) => `
     <div class="shop-head"><h1>${t('Products')}</h1>
@@ -756,12 +789,12 @@ const shopViews = {
         <button class="btn ghost">${t('Delete this category')}</button></form>
     </section>`,
 
-  adminProductForm: ({ csrf, values = {}, errors = [], id, categories = [] }) => `
+  adminProductForm: ({ csrf, values = {}, errors = [], id, categories = [], photo = '' }) => `
     ${backButton('/admin/products', t('← Products'))}
     <section class="card solo wide">
       <h1>${id ? t('Edit product') : t('Add product')}</h1>
       ${errorList(errors)}
-      <form method="post" action="${id ? `/admin/products/${id}` : '/admin/products'}" novalidate>
+      <form method="post" action="${id ? `/admin/products/${id}` : '/admin/products'}" enctype="multipart/form-data" novalidate>
         ${csrfInput(csrf)}
         ${field('name', 'Name', 'text', values.name, 'required maxlength="120"')}
         ${field('name_km', 'Khmer name (optional)', 'text', values.name_km, 'maxlength="120" lang="km"')}
@@ -800,7 +833,14 @@ const shopViews = {
                <textarea id="items" name="items" rows="4" spellcheck="false" autocomplete="off" placeholder="www.example.com/link-1&#10;www.example.com/link-2">${esc(values.items ?? '')}</textarea>
                <p class="muted-sm">${t('Optional. You can add more any time with Add stock.')}</p>
              </div>`}
-        ${field('image_url', 'Image link (optional, must start with https://)', 'url', values.image_url, 'maxlength="500"')}
+        <div class="field">
+          <label for="photo">${photo ? t('Change the photo') : t('Product photo (optional)')}</label>
+          ${photo ? `<div class="photo-now"><img src="${esc(photo)}" alt="">
+            <label class="check"><input type="checkbox" name="remove_photo" value="1"> ${t('Remove this photo')}</label></div>` : ''}
+          <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" data-shrink data-shrink-name="photo.jpg">
+          <p class="muted-sm">${t('JPG, PNG or WebP, up to 5 MB. A square picture looks best.')}</p>
+        </div>
+        ${field('image_url', 'Or an image link (optional, must start with https://)', 'url', values.image_url, 'maxlength="500"')}
         <label class="check"><input type="checkbox" name="active" value="1"${values.active === false ? '' : ' checked'}> ${t('Show in the shop')}</label>
         <button class="btn full">${id ? t('Save changes') : t('Add product')}</button>
       </form>

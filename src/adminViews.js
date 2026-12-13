@@ -237,7 +237,8 @@ ${canBalance ? `    <section class="card inv-card">
 
   // ---------- Notifications (Telegram stock alerts) ----------
   notifications: ({ configured, chatId, cfg, values, errors = [], last, alerted = [], csrf }) => {
-    const v = values || { enabled: cfg.enabled, threshold: String(cfg.threshold), orders: cfg.orders, topups: cfg.topups, restock: cfg.restock, price: cfg.price, shopUrl: cfg.shopUrl };
+    const v = values || { enabled: cfg.enabled, threshold: String(cfg.threshold), orders: cfg.orders, topups: cfg.topups, restock: cfg.restock, price: cfg.price, shopUrl: cfg.shopUrl, daily: cfg.daily, dailyHour: String(cfg.dailyHour) };
+    const hourLabel = (h) => `${String(h % 12 || 12)}:00 ${h < 12 ? 'AM' : 'PM'}`;
     return `
     ${crumb('/admin/more', t('← More'))}
     <h1>${t('Notifications')}</h1>
@@ -252,6 +253,7 @@ ${canBalance ? `    <section class="card inv-card">
            <div class="row">
              <form method="post" action="/admin/notifications/test">${csrfInput(csrf)}<button class="btn ghost small">${t('Send a test message')}</button></form>
              <form method="post" action="/admin/notifications/report">${csrfInput(csrf)}<button class="btn ghost small">${t('Send a low-stock report now')}</button></form>
+             <form method="post" action="/admin/notifications/summary">${csrfInput(csrf)}<button class="btn ghost small">${t("Send today's summary now")}</button></form>
            </div>`
         : `<p class="muted-sm">${t('Set up a Telegram bot once. It takes about five minutes:')}</p>
            <ol class="steps-list">
@@ -270,6 +272,13 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         <label class="check"><input type="checkbox" name="orders" value="1"${v.orders ? ' checked' : ''}> ${t('Send a message for each new order')}</label>
         <label class="check"><input type="checkbox" name="topups" value="1"${v.topups ? ' checked' : ''}> ${t('Send a message for each top-up request')}</label>
         <p class="muted-sm">${t('Messages show the order number, products and amounts, never customer details. You are also told when an unpaid order is cancelled.')}</p>
+      </section>
+      <section class="card inv-card">
+        <h2>${t('Daily summary')}</h2>
+        <label class="check"><input type="checkbox" name="daily" value="1"${v.daily ? ' checked' : ''}> ${t("Send a summary of the day's orders, sales and top-ups every evening")}</label>
+        <div class="field"><label for="daily_hour">${t('Send it at (Cambodia time)')}</label>
+          <select id="daily_hour" name="daily_hour">${Array.from({ length: 24 }, (_, h) => `<option value="${h}"${String(h) === String(v.dailyHour) ? ' selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></div>
+        <p class="muted-sm">${t('Counts and totals only, never customer details. It covers the day so far, from midnight.')}</p>
       </section>
       <section class="card inv-card">
         <h2>${t('Stock alerts')}</h2>
@@ -292,7 +301,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
   },
 
   // ---------- Promotions ----------
-  promotions: ({ bonus, values, errors = [], csrf }) => {
+  promotions: ({ bonus, values, errors = [], csrf, coupons = [], couponValues = {}, couponErrors = [] }) => {
     const v = values || { enabled: bonus.enabled, pct: String(bonus.pct) };
     return `
     ${crumb('/admin/more', t('← More'))}
@@ -312,8 +321,43 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
       <button class="btn">${t('Save promotions')}</button>
     </form>
     <section class="card inv-card">
-      <h2>${t('Coupons')}</h2>
-      <p class="muted-sm">${t('Coupons are coming later.')}</p>
+      <h2 id="coupons">${t('Coupons')}</h2>
+      <p class="muted-sm">${t('A code customers type at checkout for money off the products (not delivery). Each customer can use a code once.')}</p>
+      ${coupons.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>${t('Code')}</th><th>${t('Discount')}</th><th>${t('Used')}</th><th>${t('Last day')}</th><th>${t('Status')}</th><th></th></tr></thead>
+        <tbody>${coupons.map((c) => {
+          const expired = c.expires_at && c.expires_at < Date.now();
+          const state = !c.active ? `<span class="badge cancelled">${t('Off')}</span>` : expired ? `<span class="badge cancelled">${t('Expired')}</span>`
+            : c.max_uses && c.used >= c.max_uses ? `<span class="badge cancelled">${t('Used up')}</span>` : `<span class="badge paid">${t('On')}</span>`;
+          return `<tr>
+          <td><strong class="code-txt">${esc(c.code)}</strong>${c.min_cents ? `<div class="muted-sm">${t('Orders from {min}', { min: usd(c.min_cents) })}</div>` : ''}</td>
+          <td>${c.kind === 'percent' ? t('{n}% off', { n: c.value }) : t('{amount} off', { amount: usd(c.value) })}${c.given ? `<div class="muted-sm">${t('{amount} given', { amount: usd(c.given) })}</div>` : ''}</td>
+          <td class="nowrap">${c.used}${c.max_uses ? ` / ${c.max_uses}` : ''}</td>
+          <td>${c.expires_at ? esc(dateOnly(c.expires_at)) : '<span class="muted-sm">—</span>'}</td>
+          <td>${state}</td>
+          <td class="nowrap"><form method="post" action="/admin/promotions/coupons/${c.id}/${c.active ? 'off' : 'on'}" class="inline">${csrfInput(csrf)}<button class="link-btn">${c.active ? t('Turn off') : t('Turn on')}</button></form>${c.used ? '' : ` · <form method="post" action="/admin/promotions/coupons/${c.id}/delete" class="inline">${csrfInput(csrf)}<button class="link-btn danger-txt">${t('Delete')}</button></form>`}</td></tr>`;
+        }).join('')}</tbody></table></div>` : `<p class="muted-sm">${t('No coupons yet.')}</p>`}
+    </section>
+    <section class="card inv-card">
+      <h2>${t('New coupon')}</h2>
+      ${errorList(couponErrors)}
+      <form method="post" action="/admin/promotions/coupons" novalidate>
+        ${csrfInput(csrf)}
+        <div class="settings-grid">
+          ${field('code', 'Code', 'text', couponValues.code, 'required maxlength="20" placeholder="NEWYEAR10" autocomplete="off" autocapitalize="characters" spellcheck="false"')}
+          <div class="field"><label for="kind">${t('Type of discount')}</label>
+            <select id="kind" name="kind">
+              <option value="percent"${couponValues.kind === 'amount' ? '' : ' selected'}>${t('Percent off (%)')}</option>
+              <option value="amount"${couponValues.kind === 'amount' ? ' selected' : ''}>${t('Amount off (US dollars)')}</option>
+            </select></div>
+          ${field('value', 'Discount (10 = 10% or $10.00)', 'text', couponValues.value, 'required inputmode="decimal" maxlength="9" placeholder="10" autocomplete="off"')}
+          ${field('min', 'Minimum order in US dollars (optional)', 'text', couponValues.min, 'inputmode="decimal" maxlength="9" placeholder="5.00" autocomplete="off"')}
+          ${field('max_uses', 'How many times in total (optional)', 'number', couponValues.max_uses, 'min="1" max="999999" inputmode="numeric" placeholder="100"')}
+          ${field('expires', 'Last day (optional)', 'date', couponValues.expires, '')}
+        </div>
+        <p class="muted-sm">${t('Leave a box empty for no limit. Something is always left to pay, so an order never becomes free.')}</p>
+        <button class="btn">${t('Create coupon')}</button>
+      </form>
     </section>`;
   },
 

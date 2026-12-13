@@ -738,3 +738,21 @@ input[type="file"][data-shrink] { width:100%; max-width:100%; box-sizing:border-
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .warn-text { color:#fbbf24; } }
 :root[data-theme="dark"] .warn-text { color:#fbbf24; }
 .next-steps li .khqr { margin-top:4px; }
+
+/* ---------- Product photos, coupons, order search ---------- */
+.photo-now { display:flex; align-items:center; gap:14px; margin:4px 0 10px; }
+.photo-now img { width:84px; height:84px; object-fit:cover; border-radius:var(--radius-sm); border:1px solid var(--line); }
+.photo-now .check { margin:0; }
+.coupon-field .add-row { max-width:none; }
+.coupon-field .add-row input { text-align:left; text-transform:uppercase; letter-spacing:.04em; }
+.ok-text { color:var(--ok); font-weight:600; }
+p.ok-text { margin:8px 0 0; font-size:.92rem; }
+.code-txt { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.03em; }
+.link-btn { background:none; border:0; padding:0; font:inherit; color:var(--accent); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.link-btn:hover { color:var(--accent-d); }
+.link-btn.danger-txt { color:var(--weak); }
+.order-search { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin:0 0 14px; }
+.order-search .field { margin:0; flex:1 1 160px; }
+.order-search .field.grow { flex:3 1 240px; }
+.order-search .btn { margin:0; }
+.pager { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:14px 0 24px; }

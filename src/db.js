@@ -230,6 +230,27 @@ function openDb(file) {
       notified_at INTEGER NOT NULL
     );
 
+    -- Product photos uploaded on the product form. Kept in the database, so backups include them.
+    CREATE TABLE IF NOT EXISTS product_photos (
+      product_id  INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+      mime        TEXT NOT NULL,
+      data        BLOB NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
+
+    -- Discount codes. kind 'percent' (value = whole percent) or 'amount' (value = USD cents). Each customer can use a code once.
+    CREATE TABLE IF NOT EXISTS coupons (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      code        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      kind        TEXT NOT NULL,
+      value       INTEGER NOT NULL CHECK (value > 0),
+      min_cents   INTEGER NOT NULL DEFAULT 0,
+      max_uses    INTEGER,                      -- NULL = no limit
+      expires_at  INTEGER,                      -- NULL = never
+      active      INTEGER NOT NULL DEFAULT 1,
+      created_at  INTEGER NOT NULL
+    );
+
     -- A record of important changes made by admins: who did what, and when.
     -- "action" is a fixed code (see activity.js); "detail" is JSON with the values to show.
     CREATE TABLE IF NOT EXISTS activity_log (
@@ -265,6 +286,9 @@ function openDb(file) {
     ['topup_requests', 'khqr_checked_at', 'INTEGER'],
     ['topup_requests', 'bakong_hash', 'TEXT'],
     ['topup_requests', 'khqr_problem', 'TEXT'],
+    ['products', 'photo_at', 'INTEGER'],                              // set when a photo was uploaded (it also makes the photo address change)
+    ['orders', 'coupon_code', 'TEXT'],                                // the discount code used, as typed in the coupon list
+    ['orders', 'discount_cents', 'INTEGER NOT NULL DEFAULT 0'],       // taken off the subtotal; total_cents is already after it
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
