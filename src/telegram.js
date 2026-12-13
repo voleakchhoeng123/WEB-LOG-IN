@@ -133,9 +133,24 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
         : `⚠️ <b>Check the KHQR payment for top-up #${r.id}</b> (${usd(r.amount_cents)}): ${html(why())} It was not credited.${link('/admin/payments#topups', 'Open Payments')}`;
     }
     if (row.kind === 'topup') {
-      const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
+      const r = db.prepare(`SELECT r.*, u.name, u.email, u.phone, u.contact, u.balance_cents,
+        (SELECT COUNT(*) FROM topup_requests x WHERE x.user_id = r.user_id AND x.status = 'approved') AS approved_before
+        FROM topup_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?`).get(row.ref_id);
       if (!r || r.status !== 'pending') return null;
-      return `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\nPaid with ${html(payName(r.method))}. Check the money arrived, then approve.${hasProof('topup_id') ? ' 📎 Screenshot attached.' : ''}${link('/admin/payments', 'Open Payments')}`;
+      const bonus = Math.round((r.amount_cents * (r.bonus_bp || 0)) / 10000);
+      const reach = [r.phone, r.contact].map((x) => String(x || '').trim()).filter(Boolean);
+      const lines = [
+        `👤 ${html(r.name)} · ${html(r.email)}`,
+        ...(reach.length ? [`📞 ${html(reach.join(' · '))}`] : []),
+        `💳 ${html(payName(r.method))} · Ref <code>${html(r.reference)}</code>`,
+        ...(bonus > 0 ? [`🎁 Bonus +${usd(bonus)} (${(r.bonus_bp / 100).toFixed(r.bonus_bp % 100 ? 1 : 0)}%) when approved`] : []),
+        `💼 Balance ${usd(r.balance_cents)} → ${usd(r.balance_cents + r.amount_cents + bonus)} after approval`,
+        r.approved_before ? `🗂 ${r.approved_before} earlier top-up${r.approved_before === 1 ? '' : 's'} approved` : '🆕 First top-up from this customer',
+        hasProof('topup_id') ? '📎 Screenshot attached' : '⏳ No screenshot yet',
+        `⏰ ${stamp(r.created_at)}`,
+      ];
+      return `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\n${lines.join('\n')}\n\nCheck the money arrived, then approve.`
+        + link('/admin/payments#topups', 'Open Payments') + link(`/admin/customers/${r.user_id}`, 'Open customer');
     }
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.ref_id);
     if (!o) return null;

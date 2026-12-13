@@ -12,7 +12,7 @@ const { qrSvg } = require('./khqr');
 
 const text = (v) => String(v ?? '').trim();
 
-function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, bcryptRounds = 12 }) {
+function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, payQr = null, bcryptRounds = 12 }) {
   const me = (req) => db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id); // fresh copy (balance changes)
   const valuesOf = (u) => ({ name: u.name, phone: u.phone || '', contact: u.contact || '', province: u.province || '', address: u.address || '' });
   const stats = (id) => db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status IN ${SALES} THEN total_cents ELSE 0 END), 0) AS spent,
@@ -69,7 +69,7 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
   const topupMethods = () => {
     const cfg = settings.payments();
     const online = [...(settings.khqr().enabled ? [{ method: 'khqr', account: '' }] : []), // KHQR first: credited by itself
-      ...PAYMENT_ORDER.filter((m) => m !== 'cod' && cfg[m].enabled).map((m) => ({ method: m, account: cfg[m].account }))];
+      ...PAYMENT_ORDER.filter((m) => m !== 'cod' && cfg[m].enabled).map((m) => ({ method: m, account: cfg[m].account, qr: payQr?.urls()[m] || '' }))];
     // No account set up yet: the customer still asks for a top-up, and the shop messages them the payment details.
     return online.length ? online : [{ method: 'manual', account: '' }];
   };

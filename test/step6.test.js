@@ -10,6 +10,7 @@ const { buildKhqr, rielOf, crc16 } = require('../src/khqr');
 const pw = 'correct-horse-9';
 const ACCOUNT = 'sellingkh@aclb';
 let fake, paidMd5, server, base, db, notifier;
+const tgSent = [];
 
 function parse(s) {
   const out = {}; let i = 0;
@@ -24,7 +25,7 @@ before(async () => {
     req.on('data', (c) => { body += c; });
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
-      if (/sendMessage$/.test(req.url)) return res.end(JSON.stringify({ ok: true, result: {} }));
+      if (/sendMessage$/.test(req.url)) { tgSent.push(JSON.parse(body || '{}').text); return res.end(JSON.stringify({ ok: true, result: {} })); }
       const tx = paidMd5.get(JSON.parse(body || '{}').md5);
       res.end(JSON.stringify(tx ? { responseCode: 0, data: tx } : { responseCode: 1, data: null }));
     });
@@ -52,10 +53,10 @@ beforeEach(async () => {
 
 function browser() {
   const jar = new Map([['lang', 'en']]);
-  async function req(p, { method = 'GET', form } = {}) {
+  async function req(p, { method = 'GET', form, body } = {}) {
     const res = await fetch(base + p, { method, redirect: 'manual',
       headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...(form && { 'content-type': 'application/x-www-form-urlencoded' }) },
-      body: form && new URLSearchParams(form) });
+      body: form ? new URLSearchParams(form) : body });
     for (const c of res.headers.getSetCookie()) { const [kv] = c.split(';'); const i = kv.indexOf('='); jar.set(kv.slice(0, i), kv.slice(i + 1)); }
     return { status: res.status, location: res.headers.get('location'), html: await res.text() };
   }
@@ -249,4 +250,71 @@ test('changing the KHQR settings throws away the old test QR', async () => {
   assert.ok(db.prepare("SELECT 1 FROM settings WHERE key = 'khqr.test'").get());
   await a.submit('/admin/payments', '/admin/payments/khqr', { enabled: '1', account: ACCOUNT, name: 'SOK DARA', city: 'Phnom Penh', currency: 'KHR' });
   assert.equal(db.prepare("SELECT 1 FROM settings WHERE key = 'khqr.test'").get(), undefined);
+});
+
+// ---------------------------------------------------------------- the shop's own bank QR picture (ACLEDA, ABA, Wing)
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 7)]);
+async function savePayments(a, extra = {}, files = {}) {
+  const page = (await a.req('/admin/payments')).html;
+  const fd = new FormData();
+  const fields = { _csrf: page.match(/name="_csrf" value="([^"]+)"/)[1], cod_enabled: '1', acleda_enabled: '1', acleda_account: 'ACLEDA · SOK DARA · 012 345 678', ...extra };
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  for (const [k, buf] of Object.entries(files)) fd.append(k, new Blob([buf]), 'qr.png');
+  return a.req('/admin/payments', { method: 'POST', body: fd });
+}
+
+test('the admin uploads their ACLEDA QR; customers see it on the order and top-up pages; it can be removed', async () => {
+  const a = await boss();
+  let r = await savePayments(a, {}, { acleda_qr: PNG });
+  assert.equal(r.status, 302);
+  const row = db.prepare("SELECT mime, length(data) AS n FROM pay_qr WHERE method = 'acleda'").get();
+  assert.deepEqual({ ...row }, { mime: 'image/png', n: PNG.length });
+  const page = (await a.req('/admin/payments')).html;
+  assert.match(page, /class="pay-qr-thumb" src="\/pay-qr\/acleda\?v=\d+"/); assert.match(page, /name="acleda_qr_remove"/);
+  const img = await fetch(`${base}/pay-qr/acleda`);
+  assert.equal(img.headers.get('content-type'), 'image/png'); assert.equal(Buffer.from(await img.arrayBuffer()).length, PNG.length);
+  assert.equal((await fetch(`${base}/pay-qr/khqr`)).status, 404);
+
+  const b = await buyer();
+  await b.submit('/shop', '/cart/add', { product_id: String(codes()), qty: '1' });
+  const o = await b.submit('/checkout', null, { name: 'Dara', phone: '096555111', contact: '@dara', payment: 'acleda' });
+  const orderPage = (await b.req(o.location)).html;
+  assert.match(orderPage, /<figure class="bank-qr"><img src="\/pay-qr\/acleda\?v=\d+"/); assert.match(orderPage, /type the amount <strong>\$5\.50<\/strong>/);
+  assert.match((await b.req('/wallet')).html, /class="acct-qr" src="\/pay-qr\/acleda/);
+
+  r = await savePayments(a, { acleda_qr_remove: '1' });
+  assert.equal(db.prepare("SELECT 1 FROM pay_qr WHERE method = 'acleda'").get(), undefined);
+  assert.match((await a.req('/admin/activity?group=payments')).html, /ACLEDA \/ KHQR QR picture/);
+});
+
+test('a file that is not a picture is refused and nothing is saved', async () => {
+  db.exec('DELETE FROM pay_qr');
+  const a = await boss();
+  const r = await savePayments(a, { acleda_account: 'changed' }, { acleda_qr: Buffer.from('not an image at all, just text') });
+  assert.equal(r.status, 400); assert.match(r.html, /Please choose a picture/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pay_qr').get().n, 0);
+});
+
+test('customers cannot upload a shop QR', async () => {
+  const b = await buyer();
+  const page = (await b.req('/account')).html;
+  const fd = new FormData(); fd.append('_csrf', page.match(/name="_csrf" value="([^"]+)"/)?.[1] || ''); fd.append('acleda_qr', new Blob([PNG]), 'qr.png');
+  const r = await b.req('/admin/payments', { method: 'POST', body: fd });
+  assert.notEqual(r.status, 302);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM pay_qr').get().n, 0);
+});
+
+// ---------------------------------------------------------------- the Telegram message for a top-up request
+test('the top-up message tells who asked, how to reach them, the reference, bonus and balance', async () => {
+  const b = await buyer();
+  const u = db.prepare("SELECT id FROM users WHERE email = 'buyer@gmail.com'").get();
+  db.prepare("UPDATE users SET phone = '012345678', contact = '@dara', balance_cents = 250 WHERE id = ?").run(u.id);
+  const id = Number(db.prepare("INSERT INTO topup_requests (user_id, amount_cents, method, reference, bonus_bp, created_at) VALUES (?, 1000, 'acleda', 'TU-7KQ2', 500, ?)")
+    .run(u.id, Date.now()).lastInsertRowid);
+  tgSent.length = 0;
+  notifier.queue('topup', id); notifier.scan(); await notifier.idle();
+  const text = tgSent.find((x) => /Top-up request #/.test(x));
+  assert.match(text, new RegExp(`^💰 <b>Top-up request #${id}</b>: \\$10\\.00\\n👤 Dara · buyer@gmail\\.com\\n📞 012345678 · @dara\\n💳 ACLEDA / KHQR · Ref <code>TU-7KQ2</code>\\n🎁 Bonus \\+\\$0\\.50 \\(5%\\) when approved\\n💼 Balance \\$2\\.50 → \\$13\\.00 after approval\\n🆕 First top-up from this customer\\n⏳ No screenshot yet\\n⏰ `));
+  assert.match(text, /Check the money arrived, then approve\.$/); // no links: the test shop has no https address
+  assert.ok(b);
 });

@@ -432,6 +432,9 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   each backup is also **locked** (AES-256, gzip) and sent to the Telegram chat, so a copy survives if the computer is
   lost. **Back up now** on the page, or `npm run backup`. Open a locked file with `npm run restore-backup -- <file>`
   (it writes a new `.db` file and never touches the live one). Without the passphrase a locked backup cannot be opened.
+- **Top-up messages on Telegram** show who asked (name, email, phone and contact if given), the reference they typed,
+  the method, any bonus, their balance before and after approval, whether it is their first top-up and whether a
+  screenshot was uploaded. Keep the Telegram chat private: these are customer details.
 - **Shop health** (*More → Notifications*): a Telegram message when the shop starts again after being down (a crash or
   power cut is told apart from a normal restart, with roughly how long it was down) and when an error happens (at most
   one every 15 minutes, with a count). Only the error text and page address are sent. For a shop that is completely

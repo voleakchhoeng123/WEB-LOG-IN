@@ -828,3 +828,14 @@ input.switch:focus-visible { outline:3px solid var(--accent-soft); outline-offse
 .method-cell { min-width:10rem; }
 .pay-sec .shop-head + .switch-row, .pay-sec .callout + .switch-row { margin-top:0; }
 #expiry .switch-row { margin-top:14px; }
+.pay-qr-field { grid-column:1 / -1; }
+.pay-qr-row { display:flex; gap:14px; align-items:flex-start; }
+.pay-qr-thumb { width:72px; height:72px; object-fit:cover; border-radius:10px; border:1px solid var(--line); background:#fff; flex:none; }
+.pay-qr-pick { flex:1; min-width:0; }
+.pay-qr-pick input[type=file] { min-height:0; padding:9px 12px; }
+.pay-qr-pick .muted-sm { margin:6px 0 0; }
+.small-check { margin-top:8px; font-size:.9rem; }
+.bank-qr { margin:12px 0; text-align:center; }
+.bank-qr img { width:min(260px, 100%); height:auto; border-radius:14px; background:#fff; padding:8px; border:1px solid var(--line); }
+.bank-qr figcaption { margin-top:8px; font-size:.92rem; color:var(--muted); }
+.acct-qr { display:block; width:150px; height:auto; margin-top:8px; border-radius:10px; background:#fff; padding:4px; border:1px solid var(--line); }

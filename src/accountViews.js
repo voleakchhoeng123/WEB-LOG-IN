@@ -168,7 +168,7 @@ const accountViews = {
       </section>
       <section class="card">
         <h2>${t('Where to send the money')}</h2>
-        ${accounts.length && !manualOnly ? `<ul class="mini big">${accounts.map((a) => `<li><span><strong>${esc(payName(a.method))}</strong></span><span class="acct">${esc(a.account)}</span></li>`).join('')}</ul>
+        ${accounts.length && !manualOnly ? `<ul class="mini big">${accounts.map((a) => `<li><span><strong>${esc(payName(a.method))}</strong></span><span class="acct">${esc(a.account)}${a.qr ? `<img class="acct-qr" src="${a.qr}" alt="${esc(t('QR code of the shop\'s account'))}" loading="lazy">` : ''}</span></li>`).join('')}</ul>
           <p class="muted-sm">${t('Write the reference from the form in the note of your payment, so we can find it.')}</p>`
           : `<p class="muted-sm">${t('No payment account is set up yet. Send your request and the shop will message you the payment details.')}</p>`}
         <h2 class="mt">${t('Spend it at checkout')}</h2>

@@ -28,6 +28,7 @@ const { createProofs, registerProofs } = require('./proofs');
 const { qrSvg } = require('./khqr');
 const { createKhqrPay } = require('./khqrPay');
 const { createPhotos, registerPhotos, imageOf } = require('./photos');
+const { createPayQr, registerPayQr } = require('./payQr');
 const { createCoupons, normCode } = require('./coupons');
 
 function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, backups, bakong: bakongCfg = {} }) {
@@ -109,6 +110,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   const proofs = createProofs(db);
   const photos = createPhotos(db);
   registerPhotos(app, { photos });
+  const payQr = createPayQr(db);
+  registerPayQr(app, { payQr });
   const coupons = createCoupons(db);
   // Read on every request, so a change on the Payments page applies straight away.
   const methods = () => PAYMENT_ORDER.filter((m) => settings.payments()[m].enabled);
@@ -476,7 +479,10 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
       return `<p>${t('The shop will message you at {contact} with the payment details for {total}.', { contact: `<strong>${esc(o.contact)}</strong>`, total })}</p>
       <p>${t('Your order number is {no}.', { no: `<strong>${orderNo(o.id)}</strong>` })}</p>`;
     }
+    const qrUrl = payQr.urls()[o.payment_method];
     return `<p>${t('Please send {total} to:', { total })}</p><p class="acct">${esc(settings.payments()[o.payment_method]?.account || '')}</p>
+      ${qrUrl ? `<figure class="bank-qr"><img src="${qrUrl}" alt="${esc(t('QR code of the shop\'s account'))}" loading="lazy">
+        <figcaption>${t('Or scan this QR with your bank app and type the amount {total}.', { total })}</figcaption></figure>` : ''}
       <p>${t('Write {no} as the reference. We mark your order as paid once we see the payment.', { no: `<strong>${orderNo(o.id)}</strong>` })}</p>`;
   }
 
@@ -1066,9 +1072,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   // The rest of the admin menu: Inventory, Customers, Payments, Transactions, Delivery, Activity and More.
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
-  registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay });
+  registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, payQr });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay });
+  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay, payQr });
 }
 
 module.exports = { registerShop, normalizePhone };

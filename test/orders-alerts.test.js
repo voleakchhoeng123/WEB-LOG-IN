@@ -95,13 +95,13 @@ test('a new order is announced with its number, products, total and payment, and
   assert.ok(oid);
 });
 
-test('a top-up request is announced, without the reference the customer typed', async () => {
+test('a top-up request is announced with who asked and the reference they typed, so the shop can match the payment', async () => {
   const b = await buyer();
   await b.submit('/wallet', '/wallet/topup', { amount: '10', method: 'aba', reference: 'SECRET-REF-42' });
   assert.ok(await waitFor(() => sent.some((x) => /Top-up request/.test(x))));
   const m = sent.find((x) => /Top-up request/.test(x));
   assert.match(m, /\$10\.00/); assert.match(m, /approve/);
-  assert.doesNotMatch(m, /SECRET-REF|buyer@|Sok/);
+  assert.match(m, /Ref <code>SECRET-REF-42<\/code>/); assert.match(m, /👤 Sok Secret · buyer@gmail\.com/);
 });
 
 test('if Telegram is down the message waits and goes out later; entries older than a day are dropped', async () => {

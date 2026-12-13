@@ -435,7 +435,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
     </form>`,
 
   // ---------- Payments ----------
-  payments: ({ cfg, values, errors = [], monitor, csrf, saved = false, topups = [], expiry, expiryErrors = [], khqr = { enabled: false, accountId: '', accountInfo: '', bank: '', name: 'SELLING KH', city: 'Phnom Penh', currency: 'USD', auto: false, rate: 4100 }, khqrErrors = [] }) => {
+  payments: ({ qrs = {}, cfg, values, errors = [], monitor, csrf, saved = false, topups = [], expiry, expiryErrors = [], khqr = { enabled: false, accountId: '', accountInfo: '', bank: '', name: 'SELLING KH', city: 'Phnom Penh', currency: 'USD', auto: false, rate: 4100 }, khqrErrors = [] }) => {
     const v = values || Object.fromEntries(PAYMENT_ORDER.map((m) => [m, { ...cfg[m], feeText: String(cfg[m].fee || '') }]));
     const zero = { orders: 0, cents: 0, fees: 0, waiting: 0, waitingCents: 0 };
     return `
@@ -505,7 +505,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
       ${khqr.accountId ? khqrTestBox(khqr, csrf) : ''}
     </section>
     ${errorList(errors)}
-    <form method="post" action="/admin/payments" novalidate class="card inv-card pay-sec">
+    <form method="post" action="/admin/payments" novalidate enctype="multipart/form-data" class="card inv-card pay-sec">
       ${csrfInput(csrf)}
       <div class="shop-head"><div><h2>${t('Bank transfer and cash')}</h2>
         <p class="muted-sm">${t('Customers pay you directly. You check the money arrived, then mark the order paid.')}</p></div></div>
@@ -519,6 +519,11 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
               <input id="${m}_account" name="${m}_account" type="text" value="${esc(v[m].account)}" maxlength="200" placeholder="${esc(t('Account name and number'))}"></div>`}
           <div class="field fee"><label for="${m}_fee">${t('Payment fee (%)')}</label>
             <input id="${m}_fee" name="${m}_fee" type="text" inputmode="decimal" value="${esc(v[m].feeText ?? '')}" maxlength="5" placeholder="0"></div>
+          ${m === 'cod' ? '' : `<div class="field pay-qr-field"><label for="${m}_qr">${t('Your QR from the bank app (optional)')}</label>
+            <div class="pay-qr-row">${qrs[m] ? `<img class="pay-qr-thumb" src="${qrs[m]}" alt="" width="72" height="72">` : ''}
+              <div class="pay-qr-pick"><input id="${m}_qr" name="${m}_qr" type="file" accept="image/jpeg,image/png,image/webp">
+                ${qrs[m] ? `<label class="check small-check"><input type="checkbox" name="${m}_qr_remove" value="1"> ${t('Remove this QR')}</label>` : ''}
+                <p class="muted-sm">${t('A screenshot of the QR under Receive money. Customers scan it, type the amount and upload proof; you mark the order paid.')}</p></div></div></div>`}
         </div>
       </div>`).join('')}
       </div>
@@ -612,7 +617,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
       for (const [k, val] of Object.entries(d)) params[k] = esc(String(val));
       if (d.id && r.action.startsWith('order.')) params.no = esc(orderNo(d.id)); // numbers show as they look today
       if (r.action === 'order.status') { params.old = esc(t(STATUS_LABEL[d.old] || d.old)); params.new = esc(t(STATUS_LABEL[d.new] || d.new)); }
-      if (r.action === 'payment.settings') params.methods = esc((d.methods || []).map((m) => t(PAYMENT_LABEL[m] || m)).join(', '));
+      if (r.action === 'payment.settings') params.methods = esc((d.methods || []).map((m) => (m.endsWith(' QR') ? t('{method} QR picture', { method: t(PAYMENT_LABEL[m.slice(0, -3)] || m) }) : t(PAYMENT_LABEL[m] || m))).join(', '));
       return t(ACTION_LABEL[r.action] || r.action, params);
     };
     return `

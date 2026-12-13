@@ -1207,4 +1207,10 @@ module.exports = {
   'Bank that shares one Bakong ID (ACLEDA khqr@aclb)': 'ធនាគារដែលប្រើ Bakong ID រួម (ACLEDA khqr@aclb)',
   'Bank transfer and cash': 'ផ្ទេរប្រាក់តាមធនាគារ និងសាច់ប្រាក់',
   'Customers pay you directly. You check the money arrived, then mark the order paid.': 'អតិថិជនបង់ដោយផ្ទាល់ទៅអ្នក។ អ្នកពិនិត្យថាប្រាក់បានចូល រួចសម្គាល់ការបញ្ជាទិញថាបានបង់។',
+  'Your QR from the bank app (optional)': 'QR របស់អ្នកពីកម្មវិធីធនាគារ (ស្រេចចិត្ត)',
+  'Remove this QR': 'លុប QR នេះ',
+  'A screenshot of the QR under Receive money. Customers scan it, type the amount and upload proof; you mark the order paid.': 'រូបថតអេក្រង់នៃ QR នៅក្នុង ទទួលប្រាក់។ អតិថិជនស្កេនវា វាយចំនួនទឹកប្រាក់ ហើយបង្ហោះភស្តុតាង។ អ្នកសម្គាល់ការបញ្ជាទិញថាបានបង់។',
+  "QR code of the shop's account": 'QR កូដនៃគណនីរបស់ហាង',
+  'Or scan this QR with your bank app and type the amount {total}.': 'ឬស្កេន QR នេះដោយកម្មវិធីធនាគាររបស់អ្នក ហើយវាយចំនួនទឹកប្រាក់ {total}។',
+  '{method} QR picture': 'រូប QR {method}',
 };

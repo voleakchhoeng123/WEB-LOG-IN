@@ -231,6 +231,12 @@ function openDb(file) {
     );
 
     -- Product photos uploaded on the product form. Kept in the database, so backups include them.
+    CREATE TABLE IF NOT EXISTS pay_qr (
+      method      TEXT PRIMARY KEY,                -- aba / wing / acleda: the shop's own QR from its bank app
+      mime        TEXT NOT NULL,
+      data        BLOB NOT NULL,
+      updated_at  INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS product_photos (
       product_id  INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
       mime        TEXT NOT NULL,
