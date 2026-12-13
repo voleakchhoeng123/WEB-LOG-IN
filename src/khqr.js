@@ -22,14 +22,21 @@ function crc16(text) {
 // Characters a bank app shows safely: plain letters, digits and a few signs (EMV allows no more).
 const plain = (s, max) => String(s || '').normalize('NFKD').replace(/[^\x20-\x7e]/g, '').trim().slice(0, max);
 
-function buildKhqr({ accountId, name, city = 'Phnom Penh', cents, bill, now = Date.now(), ttl = QR_TTL }) {
+// Riel for a dollar amount, rounded to the nearest 100៛ (the way it is shown in the shop and paid in bank apps).
+const rielOf = (cents, rate) => Math.round((cents * rate) / 10000) * 100;
+
+// `riel` set: the QR asks for that many riel; otherwise for `cents` in US dollars.
+// Some banks (ACLEDA: khqr@aclb) share one Bakong ID between customers: then `accountInfo` (your account number) and
+// `bank` say whose account it is, exactly as in the bank's own QR.
+function buildKhqr({ accountId, accountInfo = '', bank = '', name, city = 'Phnom Penh', cents, riel = null, bill, now = Date.now(), ttl = QR_TTL }) {
+  const info = plain(accountInfo, 32); const acq = plain(bank, 32);
   const body = [
     tlv('00', '01'),                                  // payload format
     tlv('01', '12'),                                  // dynamic: made for one payment
-    tlv('29', tlv('00', accountId)),                  // individual Bakong account
+    tlv('29', tlv('00', accountId) + (info ? tlv('01', info) : '') + (acq ? tlv('02', acq) : '')), // individual Bakong account
     tlv('52', '5999'),                                // merchant category
-    tlv('53', '840'),                                 // US dollars
-    tlv('54', (cents / 100).toFixed(2)),
+    tlv('53', riel ? '116' : '840'),                  // riel or US dollars
+    tlv('54', riel ? String(riel) : (cents / 100).toFixed(2)),
     tlv('58', 'KH'),
     tlv('59', plain(name, 25) || 'SELLING KH'),
     tlv('60', plain(city, 15) || 'Phnom Penh'),
@@ -38,6 +45,15 @@ function buildKhqr({ accountId, name, city = 'Phnom Penh', cents, bill, now = Da
   ].join('');
   const withCrcTag = `${body}6304`;
   return withCrcTag + crc16(withCrcTag);
+}
+
+// When a Bakong token stops working (ms), read from the token itself (a JWT with an `exp` time). null if it cannot tell.
+function tokenExpiry(token) {
+  try {
+    const part = String(token || '').trim().split('.')[1];
+    const exp = part && JSON.parse(Buffer.from(part, 'base64url').toString('utf8')).exp;
+    return Number.isFinite(exp) && exp > 0 ? exp * 1000 : null;
+  } catch { return null; }
 }
 
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
@@ -70,4 +86,4 @@ function createBakong({ token = '', apiBase = 'https://api-bakong.nbc.gov.kh', l
   return { configured: !!token, check };
 }
 
-module.exports = { buildKhqr, crc16, md5, qrSvg, createBakong, QR_TTL, ACCOUNT_RE };
+module.exports = { tokenExpiry, rielOf, buildKhqr, crc16, md5, qrSvg, createBakong, QR_TTL, ACCOUNT_RE };

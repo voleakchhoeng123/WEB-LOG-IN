@@ -98,6 +98,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     items: db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id'),
     myOrders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100'),
     setStatus: db.prepare('UPDATE orders SET status = ? WHERE id = ?'),
+    setRefund: db.prepare('UPDATE orders SET refund_cents = ? WHERE id = ?'),
     setPaidAt: db.prepare('UPDATE orders SET paid_at = ?, paid_by = ? WHERE id = ? AND paid_at IS NULL'), // only the first time
   };
 
@@ -151,7 +152,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     return n;
   }
   // ---------- Bakong KHQR (orders here, top-ups in account.js) ----------
-  const khqrPay = createKhqrPay({ db, settings, bakongCfg, notifier, notices, activity, tx, wallet,
+  const khqrPay = createKhqrPay({ db, settings, bakongCfg, notifier, notices, activity, tx, wallet, rate,
     readyOf: (o) => !!o.delivery_info || q.itemsOfOrder.all(o.id).length > 0 });
   const ensureQr = (o) => khqrPay.ensure('order', o);
   const checkOne = (o) => khqrPay.check('order', o);
@@ -204,11 +205,14 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   };
   const wasPaid = (status) => ['paid', 'shipped', 'delivered'].includes(status);
   // A cancelled order that was paid from the balance gives the money back to the balance. Call inside the transaction.
-  const refundWallet = (o, adminId = null) => {
-    if (o.payment_method !== 'wallet' || o.status === 'cancelled') return;
+  // `paidOther`: an order paid by KHQR / bank / cash that the admin chose to refund to the balance.
+  const refundWallet = (o, adminId = null, { paidOther = false } = {}) => {
+    if ((o.payment_method !== 'wallet' && !paidOther) || o.status === 'cancelled') return false;
     if (wallet.move(o.user_id, o.total_cents, 'refund', { ref: `order:${o.id}`, adminId }) === null) {
       throw new ShopError(t('The money could not be returned to the balance (it would go over the limit). Nothing was changed.'));
     }
+    q.setRefund.run(o.total_cents, o.id);
+    return true;
   };
 
   const requireUser = (req, res, next) => {
@@ -496,7 +500,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     let qr = null;
     if (o.payment_method === 'khqr' && o.status === 'pending') {
       if (owner) o = await checkOne(ensureQr(o));
-      if (o.status === 'pending' && o.khqr) qr = { svg: await qrSvg(o.khqr), expires: o.khqr_expires, auto: khqrPay.auto };
+      if (o.status === 'pending' && o.khqr) qr = { svg: await qrSvg(o.khqr), expires: o.khqr_expires, riel: o.khqr_riel, auto: khqrPay.auto };
     }
     res.send(render(req, t('Order {no}', { no: orderNo(o.id) }), sv.order({
       o, items: q.items.all(o.id), delivered: q.itemsOfOrder.all(o.id), csrf: csrfToken(req), payInfo: payInfo(o),
@@ -600,11 +604,15 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     } else if (o.status === 'cancelled') {
       flash(req, 'error', t('A cancelled order cannot be changed.'));
     } else if (status !== o.status) {
+      let refunded = false;
       try {
         tx(() => {
           q.setStatus.run(status, o.id);
           if (wasPaid(status)) q.setPaidAt.run(Date.now(), req.user.id, o.id); // remembered: how long it has waited, and who checked the payment
-          if (status === 'cancelled') { restock(o.id, { paid: wasPaid(o.status) }); refundWallet(o, req.user.id); }
+          if (status === 'cancelled') {
+            restock(o.id, { paid: wasPaid(o.status) });
+            refunded = refundWallet(o, req.user.id, { paidOther: req.body.refund === '1' && wasPaid(o.status) });
+          }
         });
       } catch (err) {
         if (!(err instanceof ShopError)) throw err;
@@ -612,7 +620,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
         return res.redirect(`/orders/${o.id}`);
       }
       activity.log(req.user.id, 'order.status', { id: o.id, old: o.status, new: status });
-      if (status === 'cancelled') notices.add(o.user_id, o.payment_method === 'wallet' ? 'order.refunded' : 'order.cancelled', o.id, { cents: o.total_cents });
+      if (refunded) activity.log(req.user.id, 'order.refund', { id: o.id, amount: usd(o.total_cents) });
+      if (status === 'cancelled') notices.add(o.user_id, refunded ? 'order.refunded' : 'order.cancelled', o.id, { cents: o.total_cents });
       else if (status === 'shipped' || status === 'delivered') notices.add(o.user_id, `order.${status}`, o.id);
       else if (status === 'paid' && !o.paid_at) notices.add(o.user_id, o.delivery_info || q.itemsOfOrder.all(o.id).length ? 'order.ready' : 'order.paid', o.id);
       flash(req, 'success', t('Order {no} is now {status}.', { no: orderNo(o.id), status: t(STATUS_LABEL[status]) }));
@@ -1059,7 +1068,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: khqrPay.status });
+  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay });
 }
 
 module.exports = { registerShop, normalizePhone };

@@ -1,6 +1,7 @@
 // The admin pages behind the bottom menu beyond Dashboard / Orders / Products:
 // More, Customers, Digital Inventory, Payments, Transactions, Delivery and Activity Logs.
 const { t } = require('./i18n');
+const { qrSvg } = require('./khqr');
 const { usd, parseUsd } = require('./money');
 const { MAX_BALANCE } = require('./wallet');
 const { PAYMENT_ORDER, PAYMENT_LABEL } = require('./shopData');
@@ -13,7 +14,7 @@ const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
 const LOW = 5;
 const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 
-function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }) }) {
+function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }), khqrTest = null }) {
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
   const like = (s) => `%${s.replace(/[\\%_]/g, '\\$&')}%`; // % and _ typed by the admin are just letters
@@ -178,8 +179,35 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
 
   const pendingTopups = () => wallet.pending().map((r) => ({ ...r, proof: proofs.ofTopup(r.id) }));
 
-  app.get('/admin/payments', requireAdmin, (req, res) =>
-    res.send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...settings.khqr(), ...khqrStatus() } }))));
+  // The test QR is shown while it can still be paid (and for a day after it was paid, with the result).
+  const testView = async () => {
+    const test = khqrTest?.currentTest();
+    if (!test || (test.expires < Date.now() && !test.paidAt) || (test.paidAt && Date.now() - test.paidAt > 24 * 3600 * 1000)) return null;
+    return { ...test, svg: test.paidAt ? '' : await qrSvg(test.text) };
+  };
+  app.get('/admin/payments', requireAdmin, async (req, res) =>
+    res.send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req), topups: pendingTopups(), expiry: settings.orderExpiry(),
+      khqr: { ...settings.khqr(), ...khqrStatus(), test: await testView() } }))));
+
+  app.post('/admin/payments/khqr/test', requireAdmin, (req, res) => {
+    if (!khqrTest?.makeTest()) flash(req, 'error', t('Save your Bakong account ID first.'));
+    res.redirect('/admin/payments#khqr-test');
+  });
+  app.post('/admin/payments/khqr/test/check', requireAdmin, async (req, res) => {
+    const r = khqrTest ? await khqrTest.checkTest() : { state: 'none' };
+    const say = {
+      none: ['error', t('Make a test QR first.')],
+      notoken: ['error', t('There is no Bakong token yet, so the shop cannot ask Bakong. Check your bank app instead.')],
+      refused: ['error', t('Bakong refused the token: {error}', { error: r.error })],
+      error: ['error', t('Could not ask Bakong: {error}', { error: r.error })],
+      waiting: ['error', t('Bakong does not show this payment yet. Wait a few seconds after paying and press Check again.')],
+      wrong: ['error', t('Bakong shows {amount} paid to {to}, not to your account. Check the Bakong account ID.', { amount: r.amount, to: r.to })],
+      paid: ['success', t('It works: Bakong confirmed the test payment ({amount}). Orders paid by KHQR are now marked paid by themselves.', { amount: r.amount })],
+    }[r.state];
+    if (r.state === 'paid') activity.log(req.user.id, 'khqr.test_paid', { amount: r.amount });
+    flash(req, say[0], say[1]);
+    res.redirect('/admin/payments#khqr-test');
+  });
 
   app.post('/admin/payments/khqr', requireAdmin, (req, res) => {
     const result = settings.saveKhqr(req.body);
@@ -187,7 +215,7 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
       return res.status(400).send(render(req, 'Payments', av.payments({ cfg: settings.payments(), monitor: monitor(), csrf: csrfToken(req),
         topups: pendingTopups(), expiry: settings.orderExpiry(), khqr: { ...result.values, ...khqrStatus() }, khqrErrors: result.errors.map((e) => t(e)) })));
     }
-    if (result.changed) activity.log(req.user.id, 'khqr.settings', { state: result.khqr.enabled ? `on, ${result.khqr.accountId}` : 'off' });
+    if (result.changed) activity.log(req.user.id, 'khqr.settings', { state: result.khqr.enabled ? `on, ${result.khqr.accountId}${result.khqr.accountInfo ? ` (${result.khqr.bank || 'account'} …${result.khqr.accountInfo.slice(-3)})` : ''}, ${result.khqr.currency}` : 'off' });
     flash(req, 'success', t('Saved.'));
     res.redirect('/admin/payments#khqr');
   });

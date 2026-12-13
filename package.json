@@ -10,6 +10,7 @@
     "make-admin": "node scripts/make-admin.js",
     "backup": "node scripts/backup.js",
     "restore-backup": "node --no-warnings=ExperimentalWarning scripts/restore-backup.js",
+    "check-bakong": "node scripts/check-bakong.js",
     "test": "node --no-warnings=ExperimentalWarning --test"
   },
   "license": "MIT",

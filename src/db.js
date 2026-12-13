@@ -287,6 +287,9 @@ function openDb(file) {
     ['topup_requests', 'bakong_hash', 'TEXT'],
     ['topup_requests', 'khqr_problem', 'TEXT'],
     ['products', 'photo_at', 'INTEGER'],                              // set when a photo was uploaded (it also makes the photo address change)
+    ['orders', 'refund_cents', 'INTEGER'],                            // money given back to the customer's balance when it was cancelled
+    ['orders', 'khqr_riel', 'INTEGER'],                               // riel asked for by the current QR (empty: it asks for dollars)
+    ['topup_requests', 'khqr_riel', 'INTEGER'],
     ['orders', 'coupon_code', 'TEXT'],                                // the discount code used, as typed in the coupon list
     ['orders', 'discount_cents', 'INTEGER NOT NULL DEFAULT 0'],       // taken off the subtotal; total_cents is already after it
     ['users', 'totp_secret', 'TEXT'],                                 // two-step login: the phone app's secret (admins only)

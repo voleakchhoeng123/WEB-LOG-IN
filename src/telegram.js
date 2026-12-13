@@ -86,7 +86,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
   const lineOf = (p) => (p.stock <= 0 ? `• <b>${html(nameOf(p))}</b>: OUT OF STOCK` : `• <b>${html(nameOf(p))}</b>: only ${p.stock} left`);
 
   // ---------- new orders and top-up requests ----------
-  const wanted = (kind, cfg) => (kind === 'bakongtoken' ? true : kind.startsWith('topup') ? cfg.topups : kind === 'restock' ? cfg.restock : kind === 'price' ? cfg.price : cfg.orders);
+  const wanted = (kind, cfg) => (kind.startsWith('bakong') ? true : kind.startsWith('topup') ? cfg.topups : kind === 'restock' ? cfg.restock : kind === 'price' ? cfg.price : cfg.orders);
   function queue(kind, refId, detail = {}) {
     if (!configured || !wanted(kind, settings.notifications())) return;
     db.prepare('INSERT INTO telegram_queue (kind, ref_id, detail, created_at) VALUES (?, ?, ?, ?)').run(kind, Number(refId), JSON.stringify(detail), Date.now());
@@ -108,6 +108,11 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       }
       return { single: true, markup, text: card('📦', 'STOCK UPDATED', [['Product', nameOf(p)], ['Added', `+${Number(d.n) || 0}`],
         ['Previous Stock', String(d.old ?? '')], ['New Stock', String(d.new ?? '')], ['Available', String(p.stock)]], p.active ? p.id : null) };
+    }
+    if (row.kind === 'bakongexpiry') {
+      let d = {}; try { d = JSON.parse(row.detail || '{}'); } catch { /* keep empty */ }
+      const when = d.days > 1 ? `in ${d.days} days` : d.days === 1 ? 'tomorrow' : 'today (or it already has)';
+      return `⏳ <b>Your Bakong token stops working ${when}.</b>\nAfter that, KHQR payments are no longer confirmed automatically. Log in at api-bakong.nbc.gov.kh, renew the token, put it in .env as BAKONG_TOKEN and restart the shop.${link('/admin/payments#khqr', 'Open Payments')}`;
     }
     if (row.kind === 'bakongtoken') {
       let d = {}; try { d = JSON.parse(row.detail || '{}'); } catch { /* keep empty */ }

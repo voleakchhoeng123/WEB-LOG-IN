@@ -378,7 +378,7 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   again gives a fresh one. To have payments **confirmed automatically**, get a free token at
   `https://api-bakong.nbc.gov.kh`, put `BAKONG_TOKEN=...` in `.env` and restart: the shop asks Bakong every few
   seconds while the customer is on the page (and every 20 seconds in the background), and marks the order paid only
-  when the money went to your account, in dollars, for the full amount. Anything else is left for you to check. The
+  when the money went to your account, in the QR's currency, for the full amount. Anything else is left for you to check. The
   customer gets their code at once, and you get a Telegram message. Without a token, check your bank app and mark
   orders paid yourself. The token expires after about 90 days: renew it on the same site.
   **Top-ups by KHQR:** on the balance page the customer picks *Bakong KHQR*, scans the QR and the balance (plus any
@@ -387,6 +387,16 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   account is flagged on the order or top-up (⚠️ on the Payments page) and sent to Telegram, for you to check by hand;
   a refused or expired Bakong token shows **Token refused** on the Payments page and sends a Telegram warning (at most
   every 6 hours) until you put a new token in `.env` and restart.
+  **Dollars or riel:** *QR asks for* chooses what the QR code asks for. Prices stay in dollars; with **riel** the QR
+  asks for the riel amount at the order's rate (`KHR_RATE`), rounded to 100៛, the QR box shows "22,600៛ = $5.50",
+  and only a riel payment of exactly that amount is accepted. A waiting order gets a fresh QR when you switch.
+  **ACLEDA and other banks with a shared ID:** ACLEDA gives every customer the Bakong ID `khqr@aclb` and tells them
+  apart by account number. Fill in *Account number* and *Bank* (`ACLEDA`) too, copied from the QR in your bank app;
+  the shop's QR then names your account exactly as the bank's own QR does. Leave both empty for a personal ID.
+  **Getting the token working:** run `npm run check-bakong` after putting `BAKONG_TOKEN` in `.env`: it says whether
+  Bakong accepts the token and when it stops working (the token is never printed). Then, in *Bakong KHQR → Test
+  payment*, make a QR for $0.01 (or 100៛), pay it to yourself and press **Check payment**. The Payments page shows the
+  token's end date, and Telegram warns you once a day in its last 7 days.
 - **Customer updates:** when you mark an order paid, shipped, delivered or cancelled, save its code or link, or
   approve or reject a top-up, the customer gets an update in their account (a red number on **Account**). If Gmail is set
   up (see above) they also get an email in their language, with a link. Codes and links are never put in the email.
@@ -430,7 +440,7 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   price changes, stock and items, order status and delivery, payment settings, customer suspension,
   categories), newest first, filterable.
 
-Not built yet (later phases): refunds, support tickets, reports, suppliers, API integrations, a Settings page, and a card / PayWay gateway (needs
+Not built yet (later phases): support tickets, reports, suppliers, API integrations, a Settings page, and a card / PayWay gateway (needs
 merchant credentials).
 
 ### Customer account and balance
@@ -465,7 +475,9 @@ merchant credentials).
   press, so a double click cannot pay twice. Other payment methods (ABA, Wing, ACLEDA, cash) still place the order
   in one step, since they take no money from the balance.
 - **Refunds:** cancelling an order that was paid from the balance puts the money back automatically (once).
-  Orders paid in other ways are not refunded by the system.
+  For an order paid another way (KHQR, bank, cash), choosing **Cancelled** shows a box *give $X back to the customer's
+  balance*: tick it to refund to the balance (the customer is told, the order shows "$X was given back to the
+  balance", and it is in the Activity Logs); leave it unticked if you returned the money by bank or cash.
 - **Admin:** *Customers* shows each customer's balance. Opening one shows everything they gave at sign-up, their
   balance history and orders, and lets you **change the balance** by hand (a refund, a gift, a correction) with a
   required reason the customer can see. Every approval, rejection and change is in the Activity Logs, and every

@@ -139,15 +139,19 @@ const proofShot = (proof, mine) => (proof ? `
     <figcaption class="muted-sm">${mine ? t('We got your screenshot. The shop will check it.') : t('Payment screenshot from the customer')}</figcaption></figure>` : '');
 
 // A KHQR code to scan. While `poll` is set, public/app.js asks it every few seconds and reloads once paid.
-const qrBox = ({ cents, svg, expires, auto, poll, scanText }) => `
+// `riel` set: the QR asks for riel, and the dollar amount is shown under it.
+const qrBox = ({ cents, riel = null, svg, expires, auto, poll, scanText, showUsd = true }) => {
+  const amount = riel ? `${riel.toLocaleString('en-US')}៛` : usdText(cents);
+  return `
   <div class="khqr"${poll && auto ? ` data-pay-poll="${esc(poll)}"` : ''}>
     <div class="khqr-card"><div class="khqr-head">KHQR</div>
-      <div class="khqr-amount">${usdText(cents)}</div>
-      <div class="khqr-code" role="img" aria-label="${esc(t('QR code to pay {amount}', { amount: usdText(cents) }))}">${svg}</div></div>
+      <div class="khqr-amount">${amount}</div>${riel && showUsd ? `<div class="khqr-usd">= ${usdText(cents)}</div>` : ''}
+      <div class="khqr-code" role="img" aria-label="${esc(t('QR code to pay {amount}', { amount }))}">${svg}</div></div>
     <p>${scanText}</p>
     <p class="muted-sm">${t('This code works until {when}. After that, open this page again for a new one.', { when: esc(whenText(expires)) })}</p>
     ${auto && poll ? `<p class="khqr-wait" data-pay-wait><span class="spin" aria-hidden="true"></span>${t('Waiting for your payment. This page updates by itself.')}</p>` : ''}
   </div>`;
+};
 
 // Two-column auth layout: brand panel on the left, form card on the right.
 const auth = (card) => `

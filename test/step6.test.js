@@ -1,0 +1,252 @@
+// Step 6: KHQR in riel, and giving a cancelled paid order's money back to the customer's balance.
+const { test, before, after, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const bcrypt = require('bcryptjs');
+const { createApp } = require('../src/app');
+const { openDb } = require('../src/db');
+const { buildKhqr, rielOf, crc16 } = require('../src/khqr');
+
+const pw = 'correct-horse-9';
+const ACCOUNT = 'sellingkh@aclb';
+let fake, paidMd5, server, base, db, notifier;
+
+function parse(s) {
+  const out = {}; let i = 0;
+  while (i < s.length) { const tag = s.slice(i, i + 2); const n = Number(s.slice(i + 2, i + 4)); out[tag] = s.slice(i + 4, i + 4 + n); i += 4 + n; }
+  return out;
+}
+
+before(async () => {
+  paidMd5 = new Map();
+  fake = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (/sendMessage$/.test(req.url)) return res.end(JSON.stringify({ ok: true, result: {} }));
+      const tx = paidMd5.get(JSON.parse(body || '{}').md5);
+      res.end(JSON.stringify(tx ? { responseCode: 0, data: tx } : { responseCode: 1, data: null }));
+    });
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  db = openDb(':memory:');
+  const built = createApp({ sessionSecret: 'x'.repeat(40), db, rateLimit: false, khrRate: 4100,
+    bakongToken: 'tok', bakongApi: `http://127.0.0.1:${fake.address().port}`,
+    telegram: { token: '1:t', chatId: '-1', apiBase: `http://127.0.0.1:${fake.address().port}` } });
+  ({ notifier } = built);
+  server = await new Promise((r) => { const sv = built.app.listen(0, '127.0.0.1', () => r(sv)); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  db.prepare("INSERT INTO users (email, name, password_hash, created_at, is_admin) VALUES ('boss@shop.com', 'Boss', ?, 1, 1)").run(bcrypt.hashSync(pw, 4));
+});
+after(() => { notifier.stop(); server.close(); fake.close(); });
+beforeEach(async () => {
+  await notifier.idle();
+  paidMd5.clear();
+  db.exec(`DELETE FROM stock_alerts; DELETE FROM notices; DELETE FROM telegram_queue; DELETE FROM wallet_log; DELETE FROM topup_requests; DELETE FROM activity_log; DELETE FROM stock_items; DELETE FROM order_items; DELETE FROM orders; DELETE FROM products;
+    DELETE FROM sessions; DELETE FROM users WHERE is_admin = 0; DELETE FROM settings WHERE key LIKE 'khqr.%';`);
+  for (const [k, v] of [['khqr.enabled', '1'], ['khqr.account', ACCOUNT], ['khqr.name', 'SELLING KH'], ['khqr.city', 'Phnom Penh'], ['khqr.currency', 'KHR']]) {
+    db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, 1)').run(k, v);
+  }
+});
+
+function browser() {
+  const jar = new Map([['lang', 'en']]);
+  async function req(p, { method = 'GET', form } = {}) {
+    const res = await fetch(base + p, { method, redirect: 'manual',
+      headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...(form && { 'content-type': 'application/x-www-form-urlencoded' }) },
+      body: form && new URLSearchParams(form) });
+    for (const c of res.headers.getSetCookie()) { const [kv] = c.split(';'); const i = kv.indexOf('='); jar.set(kv.slice(0, i), kv.slice(i + 1)); }
+    return { status: res.status, location: res.headers.get('location'), html: await res.text() };
+  }
+  const submit = async (getPath, postPath, fields) => {
+    const page = await req(getPath);
+    return req(postPath || getPath, { method: 'POST', form: { _csrf: page.html.match(/name="_csrf" value="([^"]+)"/)?.[1], ...fields } });
+  };
+  return { req, submit };
+}
+const buyer = async () => { const b = browser(); await b.submit('/register', null, { name: 'Dara', email: 'buyer@gmail.com', password: pw, confirm: pw }); return b; };
+const boss = async () => { const a = browser(); await a.submit('/login', null, { email: 'boss@shop.com', password: pw }); return a; };
+function codes() {
+  const id = Number(db.prepare("INSERT INTO products (name, price_cents, stock, is_digital, product_type, delivery_mode, created_at) VALUES ('Code pack', 550, 3, 1, 'link', 'items', ?)").run(Date.now()).lastInsertRowid);
+  for (let i = 1; i <= 3; i++) db.prepare('INSERT INTO stock_items (product_id, value, created_at) VALUES (?, ?, ?)').run(id, `CODE-${i}`, Date.now());
+  return id;
+}
+async function buyKhqr(b) {
+  await b.submit('/shop', '/cart/add', { product_id: String(codes()), qty: '1' });
+  const r = await b.submit('/checkout', null, { name: 'Dara', phone: '096555111', contact: '@dara', payment: 'khqr' });
+  return Number(r.location.split('/')[2]);
+}
+const order = (id) => db.prepare('SELECT * FROM orders WHERE id = ?').get(id);
+const balance = () => db.prepare("SELECT balance_cents FROM users WHERE email = 'buyer@gmail.com'").get().balance_cents;
+const recheck = (id) => db.prepare('UPDATE orders SET khqr_checked_at = 0 WHERE id = ?').run(id);
+
+// ---------------------------------------------------------------- riel QR
+test('a riel KHQR uses currency 116 and a whole riel amount, rounded to 100', () => {
+  assert.equal(rielOf(550, 4100), 22600); assert.equal(rielOf(1000, 4100), 41000); assert.equal(rielOf(1, 4100), 0);
+  const s = buildKhqr({ accountId: ACCOUNT, name: 'SELLING KH', cents: 550, riel: 22600, bill: '#00001', now: 1 });
+  const f = parse(s);
+  assert.equal(f['53'], '116'); assert.equal(f['54'], '22600'); assert.equal(f['63'], crc16(s.slice(0, -4)));
+});
+
+test('with riel chosen, the order QR asks for riel and the page shows both amounts', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  const o = order(id);
+  assert.equal(o.khqr_riel, 22600); assert.equal(parse(o.khqr)['53'], '116'); assert.equal(parse(o.khqr)['54'], '22600');
+  const page = (await b.req(`/orders/${id}`)).html;
+  assert.match(page, /class="khqr-amount">22,600៛</); assert.match(page, /class="khqr-usd">= \$5\.50</);
+});
+
+test('Bakong showing the riel amount marks the order paid', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  paidMd5.set(order(id).khqr_md5, { hash: 'h1', toAccountId: ACCOUNT, currency: 'KHR', amount: 22600 });
+  recheck(id);
+  assert.equal(JSON.parse((await b.req(`/orders/${id}/payment-status`)).html).status, 'paid');
+});
+
+test('a riel QR paid with the wrong amount or in dollars is flagged, not accepted', async () => {
+  for (const tx of [{ currency: 'KHR', amount: 22500 }, { currency: 'USD', amount: 5.5 }]) {
+    db.exec("DELETE FROM notices; DELETE FROM order_items; DELETE FROM stock_items; DELETE FROM orders; DELETE FROM sessions; DELETE FROM users WHERE is_admin = 0");
+    const b = await buyer(); const id = await buyKhqr(b);
+    paidMd5.set(order(id).khqr_md5, { hash: 'h2', toAccountId: ACCOUNT, ...tx });
+    recheck(id);
+    assert.equal(JSON.parse((await b.req(`/orders/${id}/payment-status`)).html).status, 'pending');
+    assert.match(order(id).khqr_problem, /22,600៛ was due/);
+  }
+});
+
+test('switching to dollars gives a waiting order a fresh dollar QR', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  assert.equal(order(id).khqr_riel, 22600);
+  db.prepare("UPDATE settings SET value = 'USD' WHERE key = 'khqr.currency'").run();
+  await b.req(`/orders/${id}`);
+  const o = order(id);
+  assert.equal(o.khqr_riel, null); assert.equal(parse(o.khqr)['53'], '840'); assert.equal(parse(o.khqr)['54'], '5.50');
+});
+
+test('the Payments page saves the currency and shows the rate', async () => {
+  const a = await boss();
+  const page = (await a.req('/admin/payments')).html;
+  assert.match(page, /Riel \(៛\), at 4,100៛ for \$1/); assert.match(page, /<option value="KHR" selected>/);
+  await a.submit('/admin/payments', '/admin/payments/khqr', { enabled: '1', account: ACCOUNT, name: 'SELLING KH', city: 'Phnom Penh', currency: 'USD' });
+  assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'khqr.currency'").get().value, 'USD');
+  assert.match((await a.req('/admin/activity?group=payments')).html, /USD/);
+});
+
+// ---------------------------------------------------------------- refunds to the balance
+async function paidOrder() {
+  const b = await buyer(); const id = await buyKhqr(b);
+  const a = await boss();
+  await a.submit(`/orders/${id}`, `/admin/orders/${id}/status`, { status: 'paid' });
+  assert.equal(order(id).status, 'paid');
+  return { a, b, id };
+}
+
+test('a paid KHQR order shows the refund choice; a waiting one does not', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  const a = await boss();
+  assert.doesNotMatch((await a.req(`/orders/${id}`)).html, /name="refund"/);
+  await a.submit(`/orders/${id}`, `/admin/orders/${id}/status`, { status: 'paid' });
+  assert.match((await a.req(`/orders/${id}`)).html, /name="refund" value="1"[^]*give \$5\.50 back to the customer&#39;s balance/);
+});
+
+test('cancelling a paid order with the box ticked gives the money back to the balance', async () => {
+  const { a, b, id } = await paidOrder();
+  await a.submit(`/orders/${id}`, `/admin/orders/${id}/status`, { status: 'cancelled', refund: '1' });
+  const o = order(id);
+  assert.equal(o.status, 'cancelled'); assert.equal(o.refund_cents, 550); assert.equal(balance(), 550);
+  const log = db.prepare("SELECT * FROM wallet_log WHERE kind = 'refund'").get();
+  assert.equal(log.ref, `order:${id}`);
+  assert.equal(db.prepare("SELECT kind FROM notices WHERE kind LIKE 'order.%' ORDER BY id DESC").get().kind, 'order.refunded');
+  assert.match((await b.req(`/orders/${id}`)).html, /\$5\.50 was given back to the balance/);
+  assert.match((await a.req('/admin/activity?group=orders')).html, /Gave \$5\.50 back to the balance for cancelled order/);
+});
+
+test('cancelling a paid order without the box gives nothing back', async () => {
+  const { a, id } = await paidOrder();
+  await a.submit(`/orders/${id}`, `/admin/orders/${id}/status`, { status: 'cancelled' });
+  assert.equal(order(id).status, 'cancelled'); assert.equal(order(id).refund_cents, null); assert.equal(balance(), 0);
+  assert.equal(db.prepare("SELECT kind FROM notices WHERE kind LIKE 'order.%' ORDER BY id DESC").get().kind, 'order.cancelled');
+});
+
+test('the refund box is ignored for an order that was never paid', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  const a = await boss();
+  await a.submit(`/orders/${id}`, `/admin/orders/${id}/status`, { status: 'cancelled', refund: '1' });
+  assert.equal(order(id).status, 'cancelled'); assert.equal(balance(), 0);
+});
+
+// ---------------------------------------------------------------- getting ready for the Bakong token
+const { tokenExpiry } = require('../src/khqr');
+const { createKhqrPay } = require('../src/khqrPay');
+const jwt = (payload) => `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
+
+test('the token end date is read from the token; anything else gives none', () => {
+  assert.equal(tokenExpiry(jwt({ data: { id: 'x' }, iat: 1, exp: 1_800_000_000 })), 1_800_000_000_000);
+  for (const bad of ['', 'tok', 'a.b.c', jwt({ iat: 1 })]) assert.equal(tokenExpiry(bad), null);
+});
+
+test('in the last week of the token, Telegram is told once a day', () => {
+  const mem = openDb(':memory:'); const sent = [];
+  const now = Date.UTC(2027, 0, 10, 3);
+  const pay = createKhqrPay({ db: mem, settings: { khqr: () => ({}) }, bakongCfg: { token: jwt({ exp: (now + 3 * 86400000) / 1000 }) },
+    notifier: { queue: (kind, id, d) => sent.push([kind, d]), scan: () => {} }, notices: {}, activity: {}, tx: (f) => f(), wallet: {} });
+  assert.equal(pay.expiryTick(now - 30 * 86400000), false);           // a month before: nothing
+  assert.equal(pay.expiryTick(now), true);
+  assert.equal(pay.expiryTick(now + 3600000), false);                 // same day: not again
+  assert.equal(pay.expiryTick(now + 86400000), true);                 // next day: again
+  assert.deepEqual(sent.map(([k, d]) => [k, d.days]), [['bakongexpiry', 3], ['bakongexpiry', 2]]);
+});
+
+test('the test payment: make a QR for 100៛, Bakong confirms it, and it is logged', async () => {
+  const a = await boss();
+  let page = (await a.req('/admin/payments')).html;
+  assert.match(page, /id="khqr-test"/); assert.match(page, /Make a test QR/); assert.doesNotMatch(page, />Check payment<\/button>/);
+  await a.submit('/admin/payments', '/admin/payments/khqr/test', {});
+  const test = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'khqr.test'").get().value);
+  assert.equal(parse(test.text)['53'], '116'); assert.equal(parse(test.text)['54'], '100');
+  page = (await a.req('/admin/payments')).html;
+  assert.match(page, /class="khqr-amount">100៛</); assert.doesNotMatch(page, /khqr-usd/); assert.match(page, />Check payment<\/button>/);
+  let r = await a.submit('/admin/payments', '/admin/payments/khqr/test/check', {});
+  assert.match((await a.req(r.location)).html, /does not show this payment yet/);
+  paidMd5.set(test.md5, { hash: 'h9', toAccountId: ACCOUNT, currency: 'KHR', amount: 100 });
+  r = await a.submit('/admin/payments', '/admin/payments/khqr/test/check', {});
+  page = (await a.req(r.location)).html;
+  assert.match(page, /It works: Bakong confirmed the test payment \(100 KHR\)/); assert.match(page, /Bakong confirmed the test payment on/);
+  assert.match((await a.req('/admin/activity?group=payments')).html, /Bakong confirmed a test KHQR payment/);
+});
+
+test('a test payment to another account is reported, not accepted', async () => {
+  const a = await boss();
+  await a.submit('/admin/payments', '/admin/payments/khqr/test', {});
+  const test = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'khqr.test'").get().value);
+  paidMd5.set(test.md5, { toAccountId: 'other@wing', currency: 'KHR', amount: 100 });
+  const r = await a.submit('/admin/payments', '/admin/payments/khqr/test/check', {});
+  assert.match((await a.req(r.location)).html, /paid to other@wing, not to your account/);
+});
+
+// ---------------------------------------------------------------- banks that share one Bakong ID (ACLEDA: khqr@aclb)
+test('with an account number and bank, the QR names the account the way the bank QR does', () => {
+  const f = parse(buildKhqr({ accountId: 'khqr@aclb', accountInfo: '012345678', bank: 'ACLEDA', name: 'SELLING KH', cents: 100, bill: '1' }));
+  assert.equal(f['29'], '0009khqr@aclb01090123456780206ACLEDA');
+  assert.equal(parse(buildKhqr({ accountId: ACCOUNT, name: 'X Y', cents: 100, bill: '1' }))['29'], `00${String(ACCOUNT.length).padStart(2, '0')}${ACCOUNT}`);
+});
+
+test('the Payments page saves the account number and bank, and orders get them in their QR', async () => {
+  const a = await boss();
+  let r = await a.submit('/admin/payments', '/admin/payments/khqr', { enabled: '1', account: 'khqr@aclb', account_info: '012 345', bank: 'ACLEDA', name: 'SELLING KH', city: 'Phnom Penh', currency: 'KHR' });
+  assert.equal(r.status, 400); assert.match(r.html, /account number can only have digits/);
+  await a.submit('/admin/payments', '/admin/payments/khqr', { enabled: '1', account: 'khqr@aclb', account_info: '012345678', bank: 'ACLEDA', name: 'SELLING KH', city: 'Phnom Penh', currency: 'KHR' });
+  assert.match((await a.req('/admin/payments')).html, /name="account_info"[^>]*value="012345678"/);
+  const b = await buyer(); const id = await buyKhqr(b);
+  assert.deepEqual(parse(parse(order(id).khqr)['29']), { '00': 'khqr@aclb', '01': '012345678', '02': 'ACLEDA' });
+  assert.match((await a.req('/admin/activity?group=payments')).html, /ACLEDA …678/);
+});
+
+test('changing the KHQR settings throws away the old test QR', async () => {
+  const a = await boss();
+  await a.submit('/admin/payments', '/admin/payments/khqr/test', {});
+  assert.ok(db.prepare("SELECT 1 FROM settings WHERE key = 'khqr.test'").get());
+  await a.submit('/admin/payments', '/admin/payments/khqr', { enabled: '1', account: ACCOUNT, name: 'SOK DARA', city: 'Phnom Penh', currency: 'KHR' });
+  assert.equal(db.prepare("SELECT 1 FROM settings WHERE key = 'khqr.test'").get(), undefined);
+});

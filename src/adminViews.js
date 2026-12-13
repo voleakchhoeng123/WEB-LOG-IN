@@ -1,6 +1,6 @@
 // HTML for the admin pages reached from the bottom menu: More, Customers, Inventory, Payments,
 // Transactions, Delivery, Activity, and a product's list of links / codes. Every value goes through esc().
-const { esc, errorList, field, backButton } = require('./views');
+const { esc, errorList, field, backButton, qrBox } = require('./views');
 const { t, productNames, localName } = require('./i18n');
 const { usd } = require('./money');
 const { PAYMENT_ORDER, PAYMENT_LABEL, RANGE_LABEL, STATUS_LABEL } = require('./shopData');
@@ -35,6 +35,22 @@ function stockBadge(available) {
   if (available < 1) return `<span class="badge cancelled">${t('Out of stock')}</span>`;
   if (available <= LOW) return `<span class="badge pending">${t('Low')}</span>`;
   return `<span class="badge paid">${t('In stock')}</span>`;
+}
+
+// A QR for $0.01 (or 100៛) the owner pays to their own account, to see that Bakong confirms payments.
+function khqrTestBox(khqr, csrf) {
+  const test = khqr.test;
+  const amount = khqr.currency === 'KHR' ? '100៛' : '$0.01';
+  return `<div class="khqr-test" id="khqr-test">
+    <h3>${t('Test payment')}</h3>
+    <p class="muted-sm">${esc(t('Make a QR for {amount}, pay it with your own bank app, then press Check payment. It shows whether Bakong sees the payment, so you know orders will be confirmed by themselves. The money goes to your own account.', { amount }))}</p>
+    ${test?.paidAt ? `<p class="callout ok-text">✅ ${esc(t('Bakong confirmed the test payment on {when}.', { when: when(test.paidAt) }))}</p>`
+      : test ? `${qrBox({ cents: 1, riel: test.riel, svg: test.svg, expires: test.expires, auto: false, poll: '', showUsd: false,
+        scanText: t('Pay it with your bank app, then press Check payment.') })}
+      <form method="post" action="/admin/payments/khqr/test/check">${csrfInput(csrf)}<button class="btn">${t('Check payment')}</button></form>` : ''}
+    <form method="post" action="/admin/payments/khqr/test">${csrfInput(csrf)}<button class="btn ghost">${test ? t('Make a new test QR') : t('Make a test QR')}</button></form>
+    ${khqr.auto ? '' : `<p class="muted-sm">${t('Without a Bakong token the shop cannot check it yet, but you can already scan it to see that your bank app reads the QR.')}</p>`}
+  </div>`;
 }
 
 const adminViews = {
@@ -419,13 +435,18 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
     </form>`,
 
   // ---------- Payments ----------
-  payments: ({ cfg, values, errors = [], monitor, csrf, saved = false, topups = [], expiry, expiryErrors = [], khqr = { enabled: false, accountId: '', name: 'SELLING KH', city: 'Phnom Penh', auto: false }, khqrErrors = [] }) => {
+  payments: ({ cfg, values, errors = [], monitor, csrf, saved = false, topups = [], expiry, expiryErrors = [], khqr = { enabled: false, accountId: '', accountInfo: '', bank: '', name: 'SELLING KH', city: 'Phnom Penh', currency: 'USD', auto: false, rate: 4100 }, khqrErrors = [] }) => {
     const v = values || Object.fromEntries(PAYMENT_ORDER.map((m) => [m, { ...cfg[m], feeText: String(cfg[m].fee || '') }]));
     const zero = { orders: 0, cents: 0, fees: 0, waiting: 0, waitingCents: 0 };
     return `
     ${crumb('/admin/more', t('← More'))}
     <h1>${t('Payments')}</h1>
     <p class="page-sub">${t('Choose how customers can pay, and keep track of what each method has brought in.')}</p>
+    <section class="card pay-summary" aria-label="${esc(t('What customers see at checkout'))}">
+      <span class="pay-summary-l">${t('Customers can pay with')}</span>
+      <span class="pay-chips">${[...(khqr.enabled ? [['khqr', t('Bakong KHQR')]] : []), ...PAYMENT_ORDER.filter((m) => cfg[m].enabled).map((m) => [m, t(PAYMENT_LABEL[m])]), ['wallet', t('Balance')]]
+        .map(([m, label]) => `<span class="pay-chip pay-${m}">${esc(label)}</span>`).join('')}</span>
+    </section>
     <section class="card inv-card" id="topups">
       <div class="shop-head"><h2>${t('Top-up requests')}</h2><span class="count-pill${topups.length ? ' hot' : ''}">${topups.length}</span></div>
       ${topups.length ? `<p class="muted-sm">${t('Check the money arrived in your account, then approve. Approving adds it to the customer\'s balance.')}</p>
@@ -441,36 +462,66 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
           </div></td></tr>`).join('')}</tbody></table></div>`
         : `<p class="muted-sm">${t('No top-up requests are waiting.')}</p>`}
     </section>
-    <section class="card inv-card" id="khqr">
-      <div class="shop-head"><h2>${t('Bakong KHQR')}</h2>
+    <section class="card inv-card pay-sec" id="khqr">
+      <div class="shop-head"><div><h2>${t('Bakong KHQR')}</h2>
+        <p class="muted-sm">${t('Customers scan one QR code with any bank app (ABA, ACLEDA, Wing and others). The amount and order number are filled in for them.')}</p></div>
         <span class="badge ${khqr.tokenError ? 'cancelled' : khqr.auto ? 'paid' : 'pending'}">${khqr.tokenError ? t('Token refused') : khqr.auto ? t('Confirmed automatically') : t('Checked by hand')}</span></div>
       ${khqr.tokenError ? `<p class="callout warn">${esc(t('Bakong refused the token ({error}), so payments are not confirmed automatically. Get a new token at api-bakong.nbc.gov.kh, put it in .env as BAKONG_TOKEN and restart the shop.', { error: khqr.tokenError.error }))}</p>` : ''}
-      <p class="muted-sm">${t('Customers scan one QR code with any bank app (ABA, ACLEDA, Wing and others). The amount and order number are filled in for them.')}</p>
       ${errorList(khqrErrors)}
       <form method="post" action="/admin/payments/khqr" novalidate>
         ${csrfInput(csrf)}
-        <label class="check"><input type="checkbox" name="enabled" value="1"${khqr.enabled ? ' checked' : ''}> ${t('Offer KHQR at checkout')}</label>
-        ${field('account', 'Bakong account ID (like yourname@aclb)', 'text', khqr.accountId, 'maxlength="64" autocomplete="off" spellcheck="false"')}
-        ${field('name', 'Name shown in the bank app', 'text', khqr.name, 'maxlength="25"')}
-        ${field('city', 'City', 'text', khqr.city, 'maxlength="15"')}
-        <p class="muted-sm">${khqr.auto
-          ? t('Payments are confirmed by Bakong within seconds and the order is marked paid by itself.')
-          : t('To confirm payments automatically, get a free token at api-bakong.nbc.gov.kh, put BAKONG_TOKEN=... in the .env file and restart the shop. Until then, check your bank app and mark orders paid yourself.')}</p>
+        <label class="switch-row"><input type="checkbox" class="switch" name="enabled" value="1"${khqr.enabled ? ' checked' : ''}><span>${t('Offer KHQR at checkout')}</span></label>
+        <div class="pay-grid">
+          ${field('account', 'Bakong account ID (like yourname@aclb)', 'text', khqr.accountId, 'maxlength="64" autocomplete="off" spellcheck="false"')}
+          <div class="field"><label for="currency">${t('QR asks for')}</label>
+            <select id="currency" name="currency">
+              <option value="USD"${khqr.currency !== 'KHR' ? ' selected' : ''}>${t('US dollars ($)')}</option>
+              <option value="KHR"${khqr.currency === 'KHR' ? ' selected' : ''}>${esc(t('Riel (៛), at {rate}៛ for $1', { rate: Number(khqr.rate || 4100).toLocaleString('en-US') }))}</option>
+            </select></div>
+          <div class="field"><label for="name">${t('Name shown in the bank app')}</label>
+            <input id="name" name="name" type="text" value="${esc(khqr.name)}" maxlength="25" aria-describedby="name-hint">
+            <p class="muted-sm" id="name-hint">${t('Use the account holder name exactly as on your bank QR (like SOK DARA). Bank apps refuse a QR whose name does not match the account.')}</p></div>
+          ${field('city', 'City', 'text', khqr.city, 'maxlength="15"')}
+        </div>
+        <details class="pay-more"${khqr.accountInfo || khqr.bank ? ' open' : ''}>
+          <summary>${t('Bank that shares one Bakong ID (ACLEDA khqr@aclb)')}</summary>
+          <p class="muted-sm">${t('ACLEDA gives every customer the Bakong ID khqr@aclb and tells them apart by account number. Copy both from the QR in your bank app (Receive money).')}</p>
+          <div class="pay-grid">
+            <div class="field"><label for="account_info">${t('Account number (only for a shared ID like khqr@aclb)')}</label>
+              <input id="account_info" name="account_info" type="text" value="${esc(khqr.accountInfo || '')}" maxlength="32" autocomplete="off" spellcheck="false" inputmode="text"></div>
+            <div class="field"><label for="bank">${t('Bank (only with an account number, like ACLEDA)')}</label>
+              <input id="bank" name="bank" type="text" value="${esc(khqr.bank || '')}" maxlength="32" autocomplete="off"></div>
+          </div>
+        </details>
+        <ul class="pay-notes">
+          <li>${t('Prices stay in dollars. With riel, the QR asks for the riel amount, rounded to 100៛. Change the rate with KHR_RATE in the .env file.')}</li>
+          <li>${khqr.auto
+            ? t('Payments are confirmed by Bakong within seconds and the order is marked paid by itself.')
+            : t('To confirm payments automatically, get a free token at api-bakong.nbc.gov.kh, put BAKONG_TOKEN=... in the .env file and restart the shop. Until then, check your bank app and mark orders paid yourself.')}</li>
+          ${khqr.auto && khqr.expiresAt ? `<li class="${khqr.expiresAt - Date.now() < 7 * 24 * 3600 * 1000 ? 'warn-text' : ''}">${esc(t('The Bakong token works until {when}. Renew it at api-bakong.nbc.gov.kh before then.', { when: when(khqr.expiresAt) }))}</li>` : ''}
+        </ul>
         <button class="btn">${t('Save KHQR')}</button>
       </form>
+      ${khqr.accountId ? khqrTestBox(khqr, csrf) : ''}
     </section>
     ${errorList(errors)}
-    <form method="post" action="/admin/payments" novalidate>
+    <form method="post" action="/admin/payments" novalidate class="card inv-card pay-sec">
       ${csrfInput(csrf)}
-      ${PAYMENT_ORDER.map((m) => `<section class="card inv-card pay-card">
-        <div class="shop-head"><h2>${esc(t(PAYMENT_LABEL[m]))}</h2>
-          <label class="check"><input type="checkbox" name="${m}_enabled" value="1"${v[m].enabled ? ' checked' : ''}> ${t('Turned on')}</label></div>
-        ${m === 'cod' ? `<p class="muted-sm">${t('The customer pays the courier in cash. Not offered for digital products.')}</p>`
-          : `<div class="field"><label for="${m}_account">${t('Account details shown to customers')}</label>
+      <div class="shop-head"><div><h2>${t('Bank transfer and cash')}</h2>
+        <p class="muted-sm">${t('Customers pay you directly. You check the money arrived, then mark the order paid.')}</p></div></div>
+      <div class="pay-list">
+      ${PAYMENT_ORDER.map((m) => `<div class="pay-row">
+        <label class="switch-row pay-row-head"><input type="checkbox" class="switch" name="${m}_enabled" value="1"${v[m].enabled ? ' checked' : ''}>
+          <span class="pay-row-name">${esc(t(PAYMENT_LABEL[m]))}</span><span class="pay-state on">${t('Turned on')}</span><span class="pay-state off">${t('Off')}</span></label>
+        <div class="pay-fields${m === 'cod' ? ' cod' : ''}">
+          ${m === 'cod' ? `<p class="muted-sm">${t('The customer pays the courier in cash. Not offered for digital products.')}</p>`
+            : `<div class="field"><label for="${m}_account">${t('Account details shown to customers')}</label>
               <input id="${m}_account" name="${m}_account" type="text" value="${esc(v[m].account)}" maxlength="200" placeholder="${esc(t('Account name and number'))}"></div>`}
-        <div class="field"><label for="${m}_fee">${t('Payment fee (%)')}</label>
-          <input id="${m}_fee" name="${m}_fee" type="text" inputmode="decimal" value="${esc(v[m].feeText ?? '')}" maxlength="5" placeholder="0"></div>
-      </section>`).join('')}
+          <div class="field fee"><label for="${m}_fee">${t('Payment fee (%)')}</label>
+            <input id="${m}_fee" name="${m}_fee" type="text" inputmode="decimal" value="${esc(v[m].feeText ?? '')}" maxlength="5" placeholder="0"></div>
+        </div>
+      </div>`).join('')}
+      </div>
       <p class="muted-sm">${t('The fee is what the bank or wallet takes from each payment. It is kept with each order and used to work out your net profit.')}</p>
       <button class="btn">${t('Save payment settings')}</button>
     </form>
@@ -479,7 +530,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
       ${errorList(expiryErrors)}
       <form method="post" action="/admin/payments/expiry" novalidate>
         ${csrfInput(csrf)}
-        <label class="check"><input type="checkbox" name="enabled" value="1"${expiry.enabled ? ' checked' : ''}> ${t('Cancel orders automatically when they are not paid in time')}</label>
+        <label class="switch-row"><input type="checkbox" class="switch" name="enabled" value="1"${expiry.enabled ? ' checked' : ''}><span>${t('Cancel orders automatically when they are not paid in time')}</span></label>
         ${field('hours', 'Time to pay, in hours', 'number', String(expiry.hours), 'min="1" max="168" required inputmode="numeric"')}
         <p class="muted-sm">${t('The stock goes back on sale. Cash on delivery and balance payments are never cancelled, and neither are orders placed before this was switched on. Mark orders as paid before the time runs out.')}</p>
         <button class="btn">${t('Save time limit')}</button>
@@ -491,7 +542,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
       <div class="table-wrap"><table>
         <thead><tr><th>${t('Method')}</th><th>${t('Paid orders')}</th><th>${t('Received')}</th><th>${t('Fees')}</th><th>${t('After fees')}</th><th>${t('Waiting for payment')}</th></tr></thead>
         <tbody>${monitor.rows.map((r) => { const x = { ...zero, ...r }; return `<tr>
-          <td>${esc(payText(r.method))}${cfg[r.method] && !cfg[r.method].enabled ? ` <span class="tag">${t('Off')}</span>` : ''}</td>
+          <td class="method-cell">${esc(payText(r.method))}${cfg[r.method] && !cfg[r.method].enabled ? ` <span class="tag">${t('Off')}</span>` : ''}</td>
           <td>${x.orders}</td><td>${usd(x.cents)}</td><td>${usd(x.fees)}</td><td><strong>${usd(x.cents - x.fees)}</strong></td>
           <td>${x.waiting ? `${x.waiting} · ${usd(x.waitingCents)}` : '0'}</td></tr>`; }).join('')}
           <tr class="total-row"><td><strong>${t('Total')}</strong></td><td>${monitor.total.orders}</td><td>${usd(monitor.total.cents)}</td><td>${usd(monitor.total.fees)}</td>

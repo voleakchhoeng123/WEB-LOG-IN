@@ -116,12 +116,18 @@ function createSettings(db, envPayments = {}) {
     const accountId = read('khqr.account') || '';
     const name = read('khqr.name') || 'SELLING KH';
     const city = read('khqr.city') || 'Phnom Penh';
-    return { enabled: read('khqr.enabled') === '1' && !!accountId, accountId, name, city };
+    const currency = read('khqr.currency') === 'KHR' ? 'KHR' : 'USD';  // what the QR asks for: dollars, or riel at the shop's rate
+    const accountInfo = read('khqr.account_info') || '';  // account number, for banks that share one Bakong ID (ACLEDA)
+    const bank = read('khqr.bank') || '';
+    return { enabled: read('khqr.enabled') === '1' && !!accountId, accountId, accountInfo, bank, name, city, currency };
   }
   function saveKhqr(body) {
-    const v = { enabled: body.enabled === '1', accountId: String(body.account ?? '').trim(), name: String(body.name ?? '').trim(), city: String(body.city ?? '').trim() };
+    const v = { enabled: body.enabled === '1', accountId: String(body.account ?? '').trim(), name: String(body.name ?? '').trim(), city: String(body.city ?? '').trim(),
+      currency: body.currency === 'KHR' ? 'KHR' : 'USD', accountInfo: String(body.account_info ?? '').trim(), bank: String(body.bank ?? '').trim() };
     const errors = [];
     if ((v.enabled || v.accountId) && !ACCOUNT_RE.test(v.accountId)) errors.push('Enter your Bakong account ID, like yourname@aclb.');
+    if (v.accountInfo && !/^[A-Za-z0-9._-]{3,32}$/.test(v.accountInfo)) errors.push('The account number can only have digits and English letters (3 to 32).');
+    if (v.bank && !/^[\x20-\x7e]{2,32}$/.test(v.bank)) errors.push('The bank name must be 2 to 32 English letters, like ACLEDA.');
     if (!/^[\x20-\x7e]{2,25}$/.test(v.name)) errors.push('The name on the QR must be 2 to 25 English letters, digits or spaces.');
     if (!/^[\x20-\x7e]{2,15}$/.test(v.city)) errors.push('The city must be 2 to 15 English letters, like Phnom Penh.');
     if (errors.length) return { errors, values: v };
@@ -130,7 +136,12 @@ function createSettings(db, envPayments = {}) {
     put.run('khqr.account', v.accountId, now);
     put.run('khqr.name', v.name, now);
     put.run('khqr.city', v.city, now);
-    return { changed: JSON.stringify(before) !== JSON.stringify(khqr()), khqr: khqr() };
+    put.run('khqr.currency', v.currency, now);
+    put.run('khqr.account_info', v.accountInfo, now);
+    put.run('khqr.bank', v.bank, now);
+    const changed = JSON.stringify(before) !== JSON.stringify(khqr());
+    if (changed) db.prepare("DELETE FROM settings WHERE key = 'khqr.test'").run(); // an old test QR would still carry the old account or name
+    return { changed, khqr: khqr() };
   }
 
   // ---- unpaid orders: cancel them after a while so their stock goes back on sale ----

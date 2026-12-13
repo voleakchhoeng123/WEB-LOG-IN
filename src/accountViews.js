@@ -123,7 +123,7 @@ const accountViews = {
     ${`<section class="card inv-card">${stepper}
       ${pending.length ? `<h2>${t('Next step')}</h2><ul class="next-steps">${pending.slice(0, 3).map((r) => r.method === 'khqr' ? `<li id="pay-${r.id}">
         ${r.khqr_problem ? `<p class="callout warn">${t('We received your payment, but it needs a quick check by the shop. Your balance is updated once it is confirmed.')}</p>`
-          : r.qr ? `${qrBox({ cents: r.amount_cents, svg: r.qr.svg, expires: r.qr.expires, auto: r.qr.auto, poll: `/wallet/requests/${r.id}/payment-status`,
+          : r.qr ? `${qrBox({ cents: r.amount_cents, riel: r.qr.riel, svg: r.qr.svg, expires: r.qr.expires, auto: r.qr.auto, poll: `/wallet/requests/${r.id}/payment-status`,
             scanText: r.qr.auto ? t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in, and your balance is updated by itself.')
               : t('Scan with your bank app (ABA, ACLEDA, Wing ...). The amount is filled in. The shop adds it to your balance once they see the payment.') })}
             ${bonusOf(r) > 0 ? `<p class="muted-sm">${t('You will get {bonus} extra when it is approved.', { bonus: usd(bonusOf(r)) })}</p>` : ''}

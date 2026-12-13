@@ -85,6 +85,9 @@ function statusForm(o, csrf) {
     <select id="status" name="status">${STATUSES.map((s) => `<option value="${s}"${s === o.status ? ' selected' : ''}>${esc(statusText(s))}</option>`).join('')}</select>
     <button class="btn small">${t('Update status')}</button>
     <p class="muted-sm">${t('Choosing Cancelled returns the items to stock.')}</p>
+    ${['paid', 'shipped', 'delivered'].includes(o.status) && o.payment_method !== 'wallet' ? `<label class="check refund-opt"><input type="checkbox" name="refund" value="1">
+      ${esc(t('If cancelled: give {amount} back to the customer\'s balance', { amount: usd(o.total_cents) }))}</label>
+      <p class="muted-sm refund-opt">${t('Leave it unticked if you return the money another way (bank transfer, cash).')}</p>` : ''}
   </form>`;
 }
 
@@ -196,7 +199,7 @@ function orderNext(o, hasItems) {
 }
 
 // The KHQR code on a waiting order.
-const khqrBox = (o, qr, owner) => qrBox({ cents: o.total_cents, svg: qr.svg, expires: qr.expires, auto: qr.auto, poll: owner ? `/orders/${o.id}/payment-status` : '',
+const khqrBox = (o, qr, owner) => qrBox({ cents: o.total_cents, riel: qr.riel, svg: qr.svg, expires: qr.expires, auto: qr.auto, poll: owner ? `/orders/${o.id}/payment-status` : '',
   scanText: t('Open your bank app (ABA, ACLEDA, Wing ...), choose Scan, and scan this code. The amount and order number are filled in for you.') });
 // A KHQR payment that did not add up: the shop checks it by hand.
 const khqrProblem = (o, isAdmin) => (o.khqr_problem ? `<p class="callout warn">${isAdmin
@@ -464,6 +467,7 @@ const shopViews = {
           [t('Total'), `<strong>${usd(o.total_cents)}</strong>`, 'total'],
         ])}
         <p class="khr-line">≈ ${khr(o.total_cents, o.khr_rate)}</p>
+        ${o.refund_cents ? `<p class="callout ok-text">↩️ ${esc(t('{amount} was given back to the balance.', { amount: usd(o.refund_cents) }))}</p>` : ''}
         ${o.status === 'cancelled' ? '' : o.status === 'pending' ? `
         <div class="pay-box">
           <h2>${t('Payment: {method}', { method: esc(payText(o.payment_method)) })}</h2>

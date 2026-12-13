@@ -86,7 +86,7 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     const qrs = {};
     for (const r of wallet.requestsOf(u.id).filter((x) => x.status === 'pending' && x.method === 'khqr' && !x.khqr_problem)) {
       const now = await khqrPay.check('topup', khqrPay.ensure('topup', khqrPay.one('topup', r.id)));
-      if (now.status === 'pending' && now.khqr) qrs[r.id] = { svg: await qrSvg(now.khqr), expires: now.khqr_expires, auto: khqrPay.auto };
+      if (now.status === 'pending' && now.khqr) qrs[r.id] = { svg: await qrSvg(now.khqr), expires: now.khqr_expires, riel: now.khqr_riel, auto: khqrPay.auto };
     }
     const accounts = topupMethods();
     const manualOnly = accounts.length === 1 && accounts[0].method === 'manual';
