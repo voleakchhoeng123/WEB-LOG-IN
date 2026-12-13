@@ -310,36 +310,42 @@ const shopViews = {
     ? emptyState({ icon: ICONS.cart, title: t('Your cart is empty.'), text: t('Add a game top-up, gift card, subscription or software and it will wait for you here.'),
       actions: `<a class="btn" href="/shop">${t('Browse products')}</a>`,
       suggestions: suggestions.length ? `<div class="section-head home-head"><h2>${t('You might like')}</h2></div>${productGrid(suggestions, rate, csrf)}` : '' })
-    : `<h1>${t('Your cart')}</h1>
+    : `<div class="cart-head"><h1>${t('Your cart')}</h1><span class="cart-count">${(() => { const n = lines.reduce((a, l) => a + l.qty, 0); return n === 1 ? t('1 item') : t('{n} items', { n }); })()}</span></div>
     <div class="split">
-      <section class="card">
-        <ul class="lines">${lines.map((l) => `
+      <section class="card cart-card">
+        <ul class="lines">${lines.map((l) => {
+          const max = Math.min(l.product.stock, MAX_QTY);
+          const hidden = `${csrfInput(csrf)}<input type="hidden" name="product_id" value="${l.product.id}">`;
+          return `
           <li>
-            <div class="line-img">${thumb(l.product)}</div>
+            <a class="line-img" href="/shop/${l.product.id}" tabindex="-1" aria-hidden="true">${thumb(l.product)}</a>
             <div class="line-main">
               <a href="/shop/${l.product.id}">${esc(productNames(l.product).main)}</a>
               <div class="muted-sm">${price(l.product.price_cents, rate)} ${t('each')}</div>
               <div class="line-actions">
-                <form method="post" action="/cart/update" class="qty-form">
-                  ${csrfInput(csrf)}<input type="hidden" name="product_id" value="${l.product.id}">
-                  <label class="sr" for="q${l.product.id}">${t('Quantity')}</label>
-                  <input id="q${l.product.id}" name="qty" type="number" min="0" max="${Math.min(l.product.stock, MAX_QTY)}" value="${l.qty}" inputmode="numeric">
-                  <button class="btn ghost small">${t('Update')}</button>
+                <form method="post" action="/cart/update" class="qty-step" aria-label="${esc(t('Quantity'))}">
+                  ${hidden}
+                  <button name="qty" value="${l.qty - 1}" aria-label="${esc(t('One less'))}"${l.qty <= 1 ? ' disabled' : ''}>−</button>
+                  <span class="qty-n" aria-live="polite">${l.qty}</span>
+                  <button name="qty" value="${l.qty + 1}" aria-label="${esc(t('One more'))}"${l.qty >= max ? ' disabled' : ''}>+</button>
                 </form>
                 <form method="post" action="/cart/update" class="inline">
-                  ${csrfInput(csrf)}<input type="hidden" name="product_id" value="${l.product.id}"><input type="hidden" name="qty" value="0">
-                  <button class="link">${t('Remove')}</button>
+                  ${hidden}<input type="hidden" name="qty" value="0">
+                  <button class="link line-remove">${t('Remove')}</button>
                 </form>
               </div>
+              ${l.qty >= max ? `<div class="muted-sm">${t('That is all we have in stock.')}</div>` : ''}
             </div>
-            <div class="line-total">${usd(l.total)}</div>
-          </li>`).join('')}</ul>
+            <div class="line-total">${usd(l.total)}<span>≈ ${khr(l.total, rate)}</span></div>
+          </li>`;
+        }).join('')}</ul>
       </section>
       <aside class="card summary">
         <h2>${t('Summary')}</h2>
-        ${summaryRows([[t('Subtotal'), usd(subtotal)], [t('Delivery'), t('Calculated at checkout')]])}
-        <p class="khr-line">≈ ${khr(subtotal, rate)}</p>
+        ${summaryRows([[t('Subtotal'), usd(subtotal)], [t('Delivery'), t('Calculated at checkout')],
+          [t('Total'), `<strong>${usd(subtotal)}</strong><span class="sum-khr">≈ ${khr(subtotal, rate)}</span>`, 'total']])}
         <a class="btn full" href="/checkout">${t('Checkout')}</a>
+        ${lines.every((l) => l.product.is_digital) ? `<p class="cart-note">⚡ ${t('Digital items are delivered right after payment.')}</p>` : ''}
         <p class="center-link"><a href="/shop">${t('Continue shopping')}</a></p>
       </aside>
     </div>`),

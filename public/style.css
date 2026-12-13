@@ -872,3 +872,23 @@ input.switch:focus-visible { outline:3px solid var(--accent-soft); outline-offse
   .pay-now { grid-template-columns:1fr; }
   .bh-actions { width:100%; } .bh-actions .btn { flex:1; }
 }
+
+/* Cart: item count, a +/− stepper, riel under each line, a clear total. */
+.cart-head { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; }
+.cart-count { color:var(--muted); font-weight:600; }
+.cart-card .lines li { align-items:center; }
+.line-img { display:block; }
+.qty-step { display:inline-flex; align-items:center; margin:0; border:1px solid var(--line); border-radius:999px; overflow:hidden; }
+.qty-step button { width:40px; height:38px; border:0; background:transparent; color:var(--text); font-size:1.2rem; cursor:pointer; }
+.qty-step button:hover:not(:disabled) { background:var(--accent-soft); color:var(--accent); }
+.qty-step button:disabled { color:var(--muted); opacity:.4; cursor:default; }
+.qty-n { min-width:28px; text-align:center; font-weight:700; }
+.line-remove { color:var(--muted) !important; font-size:.9rem; }
+.line-remove:hover { color:var(--err) !important; }
+.line-total { text-align:right; font-size:1.0625rem; }
+.line-total span { display:block; color:var(--muted); font-size:.8125rem; font-weight:500; }
+.sum .total dd strong { display:block; font-size:1.375rem; }
+.sum-khr { display:block; color:var(--muted); font-size:.8125rem; }
+.summary .sum { margin-bottom:20px; }
+.cart-note { margin:12px 0 0; padding:10px 12px; border-radius:var(--radius-sm); background:var(--ok-bg); color:var(--ok); font-size:.875rem; text-align:center; }
+@media (max-width:720px) { .qty-step button { width:44px; height:44px; } .line-total { text-align:left; } }

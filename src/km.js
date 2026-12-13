@@ -1222,4 +1222,9 @@ module.exports = {
   'Scan this QR. The amount is filled in: just confirm.': 'ស្កេន QR នេះ។ ចំនួនទឹកប្រាក់បានបំពេញរួចហើយ៖ គ្រាន់តែបញ្ជាក់។',
   'Your balance is updated by itself within seconds.': 'សមតុល្យរបស់អ្នកនឹងធ្វើបច្ចុប្បន្នភាពដោយខ្លួនឯងក្នុងរយៈពេលប៉ុន្មានវិនាទី។',
   'The shop adds it to your balance once they see the payment.': 'ហាងនឹងបញ្ចូលវាទៅសមតុល្យរបស់អ្នក ពេលឃើញការបង់ប្រាក់។',
+  '1 item': 'ទំនិញ 1',
+  'One less': 'បន្ថយមួយ',
+  'One more': 'បន្ថែមមួយ',
+  'That is all we have in stock.': 'នេះគឺជាចំនួនទាំងអស់ដែលយើងមានក្នុងស្តុក។',
+  'Digital items are delivered right after payment.': 'ទំនិញឌីជីថលនឹងផ្ញើជូនភ្លាមៗបន្ទាប់ពីបង់ប្រាក់។',
 };
