@@ -297,11 +297,13 @@ const productGrid = (products, rate, csrf) => `<div class="grid">${products.map(
       ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
       ${digitalTag(p)}
       ${ratingLine(p._rating)}
-      ${livePriceLine(p, rate)}
-      ${stockNote(p)}
-      ${p.stock > 0 ? `<form method="post" action="/cart/add">${csrfInput(csrf)}
-        <input type="hidden" name="product_id" value="${p.id}"><input type="hidden" name="qty" value="1">
-        <button class="btn small full-w">${t('Add to cart')}</button></form>` : `<a class="btn ghost small full-w" href="/shop/${p.id}#notify">🔔 ${t('Notify me')}</a>`}
+      <div class="product-foot">
+        ${livePriceLine(p, rate)}
+        ${stockNote(p)}
+        ${p.stock > 0 ? `<form method="post" action="/cart/add">${csrfInput(csrf)}
+          <input type="hidden" name="product_id" value="${p.id}"><input type="hidden" name="qty" value="1">
+          <button class="btn small full-w">${t('Add to cart')}</button></form>` : `<a class="btn ghost small full-w" href="/shop/${p.id}#notify">🔔 ${t('Notify me')}</a>`}
+      </div>
     </div>
   </article>`;
 }).join('')}</div>`;
@@ -377,7 +379,7 @@ const shopViews = {
     return `
     ${backButton('/shop', t('← All products'), category ? [{ href: `/shop?category=${category.id}`, label: localName(category) }] : [])}
     <section class="pdp">
-      <div class="pdp-img">${thumb(p)}</div>
+      <div class="pdp-img${imageOf(p) ? ' has-photo' : ''}">${thumb(p)}</div>
       <div class="card">
         <h1>${esc(n.main)}</h1>
         ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
@@ -570,7 +572,7 @@ const shopViews = {
       suggestions: suggestions.length ? `<div class="section-head home-head"><h2>${t('Popular right now')}</h2></div>${productGrid(suggestions, rate, csrf)}` : '' })
     : `<h1>${t('My orders')}</h1>
     <ul class="order-list">${orders.map((o) => `
-      <li><a class="order-card" href="/orders/${o.id}">
+      <li${o.status === 'pending' ? '' : ' class="has-again"'}><a class="order-card" href="/orders/${o.id}">
         <div class="order-card-top"><strong>${orderNo(o.id)}</strong>${fresh.has(o.id) ? `<span class="tag auto">${t('New')}</span>` : ''}${badge(o.status)}</div>
         <p class="order-items">${(lines[o.id] || []).map((l) => `${esc(productNames(l).main)} × ${l.qty}`).join(', ')}</p>
         <p class="muted-sm">${esc(when(o.created_at))} · <strong>${usd(o.total_cents)}</strong></p>
@@ -671,7 +673,7 @@ const shopViews = {
         <span class="stat-s">${t('{new} new · {returning} returning', { new: stats.buyers.fresh, returning: stats.buyers.returning })}</span>
         <span class="stat-s">${stats.buyers.signups === 1 ? t('1 sign-up') : t('{n} sign-ups', { n: stats.buyers.signups })}</span></div>
       <div class="stat"><span class="stat-n">${usd(stats.profit.cents)}</span><span class="stat-l">${t('Net profit')}</span>
-        <span class="stat-s">${stats.profit.missing ? t('{n} sold products have no cost set', { n: stats.profit.missing }) : '&nbsp;'}</span>${changeHtml(stats.profit.change)}</div>
+        <span class="stat-s">${stats.profit.missing ? (stats.profit.missing === 1 ? t('1 sold product has no cost set') : t('{n} sold products have no cost set', { n: stats.profit.missing })) : '&nbsp;'}</span>${changeHtml(stats.profit.change)}</div>
       <div class="stat"><span class="stat-n">${stats.customers.total}</span><span class="stat-l">${t('Total customers')}</span>
         <span class="stat-s">${stats.customers.suspended ? t('{n} suspended', { n: stats.customers.suspended }) : '&nbsp;'}</span>
         <a class="stat-d flat" href="/admin/customers">${t('View customers')}</a></div>
@@ -764,7 +766,7 @@ const shopViews = {
         ${d.bestSellers.length ? `<ol class="rank">${d.bestSellers.map((r) => `<li><span>${esc(productNames(r).main)}</span>
           <span><strong>${t('{n} sold', { n: r.units })}</strong> <span class="muted-sm">${usd(r.cents)}</span></span></li>`).join('')}</ol>`
           : `<p class="muted-sm">${t('No sales in this period.')}</p>`}
-        <h3>${t('No sales in 30 days')}</h3>
+        <h3>${t('Not selling (no sale in 30 days)')}</h3>
         ${d.slow.rows.length ? `<ul class="mini">${d.slow.rows.map((p) => `<li><span>${esc(productNames(p).main)}</span><span class="muted-sm">${p.stock} ${t('in stock')}</span></li>`).join('')}</ul>${more(d.slow.rows.length, d.slow.count)}
           <p class="muted-sm">${t('On sale for over 30 days without a sale: maybe lower the price, or hide it.')}</p>`
           : `<p class="muted-sm">${t('Everything on sale has sold in the last 30 days.')}</p>`}
@@ -853,15 +855,15 @@ const shopViews = {
         <a class="btn small" href="/admin/products/new">${t('Add product')}</a></div></div>
     <p class="page-sub">${t('Add and edit products, add stock, and manage categories.')}</p>
     ${total ? productFilterBar({ filters, categories, shown: products.length, total, active: filtersActive }) : ''}
-    ${products.length ? `<div class="card"><div class="table-wrap"><table>
+    ${products.length ? `<div class="card"><div class="table-wrap"><table class="prod-table">
       <thead><tr><th>${t('Product')}</th><th>${t('Category')}</th><th>${t('Price')}</th><th>${t('Stock')}</th><th>${t('Status')}</th><th></th></tr></thead>
       <tbody>${products.map((p) => `<tr>
-        <td>${esc(p.name)} ${digitalTag(p)}${p.delivery_mode === 'items' ? ` <span class="tag auto">${t('Auto delivery')}</span>` : ''}${p.name_km ? `<div class="muted-sm" lang="km">${esc(p.name_km)}</div>` : ''}</td>
+        <td><div class="prod-cell"><span class="prod-thumb">${thumb(p)}</span><div>${esc(p.name)} ${digitalTag(p)}${p.delivery_mode === 'items' ? ` <span class="tag auto">${t('Auto delivery')}</span>` : ''}${p.name_km && p.name_km.trim().toLowerCase() !== p.name.trim().toLowerCase() ? `<div class="muted-sm" lang="km">${esc(p.name_km)}</div>` : ''}</div></div></td>
         <td>${p.category_name ? esc(localName({ name: p.category_name, name_km: p.category_name_km })) : '<span class="muted-sm">—</span>'}</td>
         <td>${usd(p.price_cents)}<div class="muted-sm">${khr(p.price_cents, rate)}</div></td>
-        <td><span class="${p.stock < 1 ? 'zero-txt' : p.stock <= 5 ? 'low-txt' : ''}"><strong>${p.stock}</strong></span></td>
+        <td data-label="${esc(t('Stock'))}"><span class="${p.stock < 1 ? 'zero-txt' : p.stock <= 5 ? 'low-txt' : ''}"><strong>${p.stock}</strong></span></td>
         <td>${p.active ? `<span class="badge paid">${t('Visible')}</span>` : `<span class="badge cancelled">${t('Hidden')}</span>`}</td>
-        <td class="nowrap"><a href="/admin/products/${p.id}/edit">${t('Edit')}</a> · <a class="add-stock-link" href="${stockPage(p)}">${t('Add stock')}</a></td></tr>`).join('')}</tbody>
+        <td class="nowrap row-actions"><a class="btn ghost small" href="/admin/products/${p.id}/edit">${t('Edit')}</a> <a class="btn ghost small add-stock-link" href="${stockPage(p)}">${t('Add stock')}</a></td></tr>`).join('')}</tbody>
     </table></div></div>` : total ? `<section class="card solo"><p>${t('No products match your filters.')}</p>
       <p><a class="btn ghost" href="/admin/products">${t('Clear filters')}</a></p></section>`
       : `<section class="card solo"><p>${t('No products yet.')}</p></section>`}`,

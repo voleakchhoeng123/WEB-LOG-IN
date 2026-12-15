@@ -250,7 +250,7 @@ test('best sellers and slow movers', async () => {
   order({ lines: [[hit, 7, 150]] }); order({ lines: [[ok, 2, 300]] });
   const c = card(await page(), 'Best sellers');
   assert.match(c, /<ol class="rank"><li><span>Big Hit<\/span>\s*<span><strong>7 sold<\/strong> <span class="muted-sm">\$10\.50<\/span><\/span><\/li><li><span>Steady<\/span>/);
-  assert.match(c, /No sales in 30 days<\/h3>[\s\S]*Dusty[\s\S]*12 in stock/);
+  assert.match(c, /Not selling \(no sale in 30 days\)<\/h3>[\s\S]*Dusty[\s\S]*12 in stock/);
   assert.doesNotMatch(c, /Newcomer/); // too new to judge
   assert.match(c, /On sale for over 30 days without a sale: maybe lower the price, or hide it\./);
 });

@@ -59,7 +59,7 @@ const admin = async (lang) => { const b = browser(lang); await b.submit('/login'
 const ALL = ['Diamonds 100', 'Coins', 'Netflix', 'Spotify', 'Gemini Link', 'Retired Mug', 'Krama', 'Discount_100%', 'Discount 100 off'];
 
 // Names of the products in the table, in the order shown (newest first).
-const names = (html) => [...html.matchAll(/<tr>\s*<td>([^<]*?)\s*(?:<span|<div|<\/td>)/g)].map((m) => m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'"));
+const names = (html) => [...html.matchAll(/<span class="prod-thumb">(?:<img[^>]*>|<span[^>]*>[^<]*<\/span>)<\/span><div>([^<]*?)\s*(?:<span|<div|<\/div>)/g)].map((m) => m[1].replace(/&amp;/g, '&').replace(/&#39;/g, "'"));
 const list = async (query = '', lang) => names((await (await admin(lang)).req(`/admin/products${query}`)).html);
 const sorted = (arr) => [...arr].sort();
 

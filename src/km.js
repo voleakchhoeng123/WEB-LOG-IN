@@ -1519,4 +1519,8 @@ module.exports = {
   '1 paid order': 'ការបញ្ជាទិញបានបង់ ១',
   'Best size: 1200 × 900 pixels (landscape, 4:3). Keep the logo or text in the middle: the edges can be cut on phones and in the cart.': 'ទំហំល្អបំផុត៖ 1200 × 900 ភីកសែល (ផ្តេក 4:3)។ សូមដាក់ឡូហ្គោ ឬអក្សរនៅកណ្តាល៖ គែមអាចត្រូវកាត់ចេញលើទូរស័ព្ទ និងក្នុងកន្ត្រក។',
   'JPG, PNG or WebP, up to 5 MB. Big phone photos are made smaller for you.': 'JPG, PNG ឬ WebP ធំបំផុត 5 MB។ រូបថតធំៗពីទូរស័ព្ទនឹងត្រូវបង្រួមឱ្យអ្នកដោយស្វ័យប្រវត្តិ។',
+  'Not selling (no sale in 30 days)': 'មិនលក់ដាច់ (គ្មានការលក់ក្នុង ៣០ ថ្ងៃ)',
+  'Products in the bundle': 'ផលិតផលក្នុងកញ្ចប់',
+  'Qty': 'ចំនួន',
+  '1 sold product has no cost set': 'ផលិតផលដែលបានលក់ ១ មិនទាន់មានថ្លៃដើម',
 };

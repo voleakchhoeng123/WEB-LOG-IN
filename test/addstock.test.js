@@ -53,8 +53,8 @@ test('the Products list has an Add stock link for every product; the Dashboard h
   const a = await admin();
 
   const products = (await a.req('/admin/products')).html;
-  assert.match(products, new RegExp(`<a class="add-stock-link" href="/admin/products/${plain}/add-stock">Add stock</a>`));
-  assert.match(products, new RegExp(`<a class="add-stock-link" href="/admin/products/${list}/items">Add stock</a>`));
+  assert.match(products, new RegExp(`<a class="btn ghost small add-stock-link" href="/admin/products/${plain}/add-stock">Add stock</a>`));
+  assert.match(products, new RegExp(`<a class="btn ghost small add-stock-link" href="/admin/products/${list}/items">Add stock</a>`));
   assert.match(products, new RegExp(`href="/admin/products/${plain}/edit">Edit</a>`));
   const dash = (await a.req('/admin')).html;
   assert.doesNotMatch(dash, /add-stock|\/items"|\+ Add stock|name="stock"/); // the Dashboard is a summary: no stock actions

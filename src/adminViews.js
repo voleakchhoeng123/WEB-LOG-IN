@@ -96,10 +96,10 @@ const adminViews = {
       <div class="profile-actions"><a class="btn ghost small" href="/admin/my-account">${t('My account')}</a>
       <form method="post" action="/logout" class="logout-form">${csrfInput(csrf)}<button class="btn ghost small">${t('Log out')}</button></form></div>
     </section>
-    ${groups.map(([name, links]) => `<section class="card more-group"><h2>${esc(name)}</h2>
+    <div class="more-grid">${groups.map(([name, links]) => `<section class="card more-group"><h2>${esc(name)}</h2>
       <ul class="more-list">${links.map((l) => (l.href
         ? `<li><a href="${l.href}"><span>${esc(l.label)}</span><span class="chev" aria-hidden="true">›</span></a></li>`
-        : `<li class="soon"><span>${esc(l.label)}</span><span class="tag">${t('Coming soon')}</span></li>`)).join('')}</ul></section>`).join('')}`;
+        : `<li class="soon"><span>${esc(l.label)}</span><span class="tag">${t('Coming soon')}</span></li>`)).join('')}</ul></section>`).join('')}</div>`;
   },
 
   // ---------- Customers ----------
@@ -422,8 +422,8 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         ${field('pct', 'Bonus (% of the top-up)', 'text', v.pct, 'inputmode="decimal" maxlength="5" placeholder="5" autocomplete="off"')}
         <p class="numbering-example" data-promo-example data-text="${esc(t('Example: a {pay} top-up gives {get} in the balance.'))}"></p>
         <p class="muted-sm">${t('It applies to top-up requests made after you save. A request that is already waiting keeps the bonus the customer was shown.')}</p>
+        <button class="btn">${t('Save promotions')}</button>
       </section>
-      <button class="btn">${t('Save promotions')}</button>
     </form>
     <section class="card inv-card">
       <h2 id="coupons">${t('Coupons')}</h2>

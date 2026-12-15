@@ -28,9 +28,12 @@ const runWith = (lang, fn) => store.run({ lang }, fn);
 function productNames(p) {
   const en = p.name;
   const kh = p.name_km || '';
-  return getLang() === 'km' && kh
+  const n = getLang() === 'km' && kh
     ? { main: kh, other: en, otherLang: 'en' }
     : { main: en, other: kh, otherLang: 'km' };
+  // The same name typed twice (e.g. "Gemini" and "Gemini"): show it once.
+  if (n.other.trim().toLowerCase() === n.main.trim().toLowerCase()) n.other = '';
+  return n;
 }
 
 // Name of a category (or anything with name / name_km): Khmer pages prefer the Khmer name when there is one.

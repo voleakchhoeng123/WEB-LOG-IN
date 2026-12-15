@@ -492,7 +492,7 @@ test('net profit = sales of products - their cost - payment fees; the cost is fr
   assert.equal(html, 404);
   const dash = (await a.req('/admin?range=30d')).html;
   assert.match(dash, /<span class="stat-n">\$10\.50<\/span><span class="stat-l">Net profit<\/span>/); // 25.00 - 12.00 - 2.50
-  assert.match(dash, /1 sold products have no cost set/);
+  assert.match(dash, /1 sold product has no cost set/);
   assert.match(dash, /<span class="stat-n">1<\/span><span class="stat-l">Total customers<\/span>/);
   // a cancelled order is not profit
   await setStatus(a, o2, 'cancelled');
@@ -678,7 +678,7 @@ test('My orders shows each order as a card: what is in it, the total, and what h
   assert.ok(html.indexOf(`/orders/${o2}"`) < html.indexOf(`/orders/${o1}"`), 'newest first');
   assert.match(html, /Waiting for your payment/); assert.match(html, /Paid\. Your code or link is ready below\./);
   // a code is never promised (or shown) before payment
-  const pendingCard = html.split('<li>').find((x) => x.includes(`/orders/${o2}"`));
+  const pendingCard = html.split(/<li[ >]/).find((x) => x.includes(`/orders/${o2}"`));
   assert.doesNotMatch(pendingCard, /ready below/);
   assert.doesNotMatch(html, /c-[123]/);
   assert.doesNotMatch(html, /undefined|NaN/);

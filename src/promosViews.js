@@ -96,6 +96,7 @@ function adminSections({ sales, products, bundles, loyalty, referral, csrf, sale
         ${field('name_km', 'Khmer name (optional)', 'text', bundleValues.name_km, 'maxlength="80"')}
         ${field('price', 'Bundle price in US dollars', 'text', bundleValues.price, 'required inputmode="decimal" maxlength="9" placeholder="6.50" autocomplete="off"')}
       </div>
+      <p class="bundle-pick-head"><span>${t('Products in the bundle')}</span><span>${t('Qty')}</span></p>
       <div class="bundle-pick">${[0, 1, 2, 3].map((i) => `<div class="bundle-pick-row">
         <select name="item_${i}" aria-label="${esc(t('Product {n}', { n: i + 1 }))}"><option value="">${i < 2 ? t('Choose…') : t('(optional)')}</option>${productOptions(bundleValues[`item_${i}`])}</select>
         <input type="number" name="qty_${i}" min="1" max="20" value="${esc(bundleValues[`qty_${i}`] || 1)}" aria-label="${esc(t('Quantity'))}"></div>`).join('')}</div>

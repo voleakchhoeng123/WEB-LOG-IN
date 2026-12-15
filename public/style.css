@@ -822,7 +822,8 @@ input.switch:focus-visible { outline:3px solid var(--accent-soft); outline-offse
 .pay-fields { display:grid; gap:0 16px; padding:4px 0 0 56px; }
 .pay-fields .field { margin-top:12px; }
 .pay-fields.cod > .muted-sm { margin:10px 0 0; }
-@media (min-width:760px) { .pay-fields { grid-template-columns:1fr 150px; } .pay-fields.cod { grid-template-columns:1fr 150px; align-items:end; } }
+@media (min-width:760px) { .pay-fields { grid-template-columns:1fr 150px; } .pay-fields.cod { grid-template-columns:1fr; } }
+.pay-fields.cod .fee { max-width:150px; }
 @media (max-width:520px) { .pay-fields { padding-left:0; } }
 .pay-summary + #topups { margin-top:0; }
 .method-cell { min-width:10rem; }
@@ -1124,3 +1125,89 @@ tr.row-off td{opacity:.55}
 .report-table tr.quiet td { color: var(--muted); }
 .report-table tfoot th { border-top: 2px solid var(--line); text-align: left; }
 .photo-size { margin: 6px 0 4px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: .875rem; }
+
+/* Product page: on wide screens the photo box is as tall as the details next to it, and a real photo is shown
+   whole (not cropped) on white, so logo-style pictures with a white background blend in. */
+.pdp-img.has-photo { background: #fff; }
+.pdp-img.has-photo img { object-fit: contain; }
+@media (min-width: 761px) {
+  .pdp { align-items: stretch; }
+  .pdp-img { position: relative; aspect-ratio: auto; min-height: 360px; }
+  .pdp-img > img, .pdp-img > .ph { position: absolute; inset: 0; }
+}
+@media (min-width: 900px) { .chat-fab { padding: 10px 16px; font-size: .9375rem; gap: 6px; } .chat-fab svg { width: 18px; height: 18px; } }
+
+/* ---------- Polish pass ---------- */
+/* My orders: "Buy again" sits inside the order's card (bottom right; bottom left on phones), not under it. */
+.order-list li { position: relative; }
+.order-list li.has-again .order-card { padding-right: 150px; }
+.order-list li.has-again .buy-again { position: absolute; right: 18px; bottom: 16px; margin: 0; }
+.order-list li.has-again .order-card-top { margin-right: -132px; }
+@media (max-width: 599px) {
+  .order-list li.has-again .order-card { padding-right: 18px; padding-bottom: 60px; }
+  .order-list li.has-again .order-card-top { margin-right: 0; }
+  .order-list li.has-again .buy-again { right: auto; left: 18px; bottom: 14px; }
+}
+/* Product cards: name and labels at the top; price and button always at the bottom, so a row of cards lines up. */
+.product-body h2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.product-foot { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.product-foot form { margin-top: 0; padding-top: 8px; }
+.product-foot > .btn { margin-top: 8px; }
+.product-foot .stock { margin: 0; }
+/* Buttons: a quiet shadow instead of an orange glow. */
+.btn { box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+.btn:hover { box-shadow: 0 2px 8px -2px rgba(16,24,40,.25); }
+/* Headings break into even lines (no single word left alone on the last line). */
+h1, h2, .home-title { text-wrap: balance; }
+/* Account: the Telegram and "Get the app" cards keep the same gap as the other cards. */
+.tg-card { margin-bottom: 24px; }
+.product-foot .price-line { margin: 0; }
+/* Dashboard: the four "Needs attention" cards as an even 2 × 2 grid on wide screens. */
+@media (min-width: 900px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Admin Products list: a small photo next to each name, rows centred, Edit / Add stock as small buttons. */
+.prod-table td { vertical-align: middle; }
+.prod-cell { display: flex; align-items: center; gap: 12px; }
+.prod-thumb { flex: none; width: 44px; height: 44px; border-radius: 10px; overflow: hidden; display: grid; place-items: center;
+  background: radial-gradient(90% 90% at 85% 110%, rgba(255,106,0,.32), transparent 60%), #0b0b0d; }
+.prod-thumb img { width: 100%; height: 100%; object-fit: cover; background: #fff; }
+.prod-thumb .ph { font-size: 1.25rem; }
+.row-actions .btn { min-height: 32px; padding: 4px 12px; font-size: .8125rem; }
+.row-actions .btn + .btn { margin-left: 6px; }
+/* On phones each product row becomes a small card: name on top, then price, stock, category, status, buttons. */
+@media (max-width: 640px) {
+  .prod-table, .prod-table tbody { display: block; }
+  .prod-table thead { display: none; }
+  .prod-table tr { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; padding: 14px 10px; border-bottom: 1px solid var(--line); }
+  .prod-table tbody tr:last-child { border-bottom: 0; }
+  .prod-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  .prod-table td:nth-child(1) { grid-column: 1 / -1; }
+  .prod-table td:nth-child(2) { grid-row: 3; color: var(--muted); font-size: .875rem; align-self: center; }
+  .prod-table td:nth-child(3) { grid-row: 2; }
+  .prod-table td:nth-child(4) { grid-row: 2; text-align: right; }
+  .prod-table td:nth-child(4)::before { content: attr(data-label); display: block; font-size: .75rem; color: var(--muted); }
+  .prod-table td:nth-child(5) { grid-row: 3; text-align: right; }
+  .prod-table td.row-actions { grid-column: 1 / -1; display: flex; gap: 8px; white-space: normal; }
+  .prod-table td.row-actions .btn { flex: 1; margin: 0; justify-content: center; }
+}
+/* Orders search: the Search button lines up with the boxes next to it. */
+.order-search .field ~ .btn:not(.full), .order-search > .btn { margin: 0; }
+.order-search input { height: 48px; }
+/* File pickers ("Choose file"): a button that matches the site instead of the browser's grey one. */
+input[type="file"] { min-height: 48px; padding: 7px 8px; border: 1px dashed var(--line); background: transparent; cursor: pointer; font-size: .9rem; color: var(--muted); }
+input[type="file"]::file-selector-button { margin-right: 12px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+input[type="file"]:hover::file-selector-button { background: var(--accent-soft); }
+/* Promotions: the bundle product pickers get a heading row; short number boxes stay short. */
+.bundle-pick-head { display: grid; grid-template-columns: 1fr 80px; gap: 8px; margin: 18px 0 6px; font-size: .875rem; font-weight: 600; }
+.bundle-pick { display: grid; gap: 8px; }
+.field input[name="pct"], .field input[name="hours"] { max-width: 220px; }
+/* Admin More: the four groups side by side on wide screens, with tighter padding. */
+.more-grid { margin-top: 20px; }
+@media (min-width: 900px) { .more-grid { columns: 2; column-gap: 20px; } }
+.more-grid .more-group { margin: 0 0 20px; padding: 24px 28px; break-inside: avoid; }
+.more-grid .more-group h2 { font-size: .8125rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 6px; }
+/* Tables: every cell centred on the row, and no line under the last row (the card's edge is enough). */
+td { vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+/* Cards stacked straight on the page always keep a gap between them. */
+main > .card + .card, main > .card + section, main > section.card + .card, main > .table-wrap + .card { margin-top: 20px; }
