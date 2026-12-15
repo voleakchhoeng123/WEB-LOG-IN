@@ -222,6 +222,8 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       `👤 ${html(o.ship_name || u.name || '')}${u.email ? ` · ${html(u.email)}` : ''}`,
       ...(reach.length ? [`📞 ${html(reach.join(' · '))}`] : []),
       ...lines,
+      ...(o.bundle_cents ? [`🎁 Bundle deal: −${usd(o.bundle_cents)}`] : []),
+      ...(o.loyalty_cents ? [`⭐ ${html(o.loyalty_level || 'Member')} member: −${usd(o.loyalty_cents)}`] : []),
       ...(o.discount_cents ? [`🏷 Coupon ${html(o.coupon_code || '')}: −${usd(o.discount_cents)}`] : []),
       `💳 ${html(payName(o.payment_method))} · ${state}`,
       ...(paid && o.payment_method === 'wallet' ? [`💼 Balance left ${usd(u.balance_cents || 0)}`] : []),

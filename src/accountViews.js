@@ -1,4 +1,5 @@
 // HTML for the customer's own pages: Account (profile) and Balance (top-up). Every value goes through esc().
+const { memberCard, inviteCard } = require('./promosViews');
 const { esc, field, errorList, backButton, fileField, proofForm, qrBox } = require('./views');
 const { t, getLang } = require('./i18n');
 const { usd, khr } = require('./money');
@@ -9,7 +10,7 @@ const { when, dateOnly, csrfInput, textarea, provinceSelect, firstChar, orderNo 
 
 const payName = (m) => t(PAYMENT_LABEL[m] || m);
 const REQUEST_STATUS = { pending: 'Waiting for the shop', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
-const LEDGER_KIND = { topup: 'Top-up', bonus: 'Top-up bonus', spend: 'Order payment', refund: 'Refund', adjust: 'Change by the shop' };
+const LEDGER_KIND = { topup: 'Top-up', bonus: 'Top-up bonus', spend: 'Order payment', refund: 'Refund', adjust: 'Change by the shop', referral: 'Invite reward' };
 // The bonus a top-up request carries: what was credited if approved, what was promised while it waits (rejected or cancelled: none).
 const bonusOf = (r) => (r.status === 'approved' ? r.bonus_cents : r.status === 'pending' ? Math.round((r.amount_cents * (r.bonus_bp || 0)) / 10000) : 0);
 // A KHQR top-up that is still pending is waiting for the customer's payment, not for the shop.
@@ -18,6 +19,8 @@ const badgeFor = (status, method = '') => `<span class="badge ${status === 'appr
 const refText = (ref) => {
   const o = /^order:(\d+)$/.exec(ref || '');
   if (o) return t('Order {no}', { no: esc(orderNo(Number(o[1]))) });
+  if (ref === 'invite') return t('You invited a friend');
+  if (ref === 'invited') return t('A friend invited you');
   const b = /^bonus:(\d+)$/.exec(ref || '');
   return b ? t('{pct}% lifetime top-up bonus', { pct: Number((Number(b[1]) / 100).toFixed(2)) }) : esc(ref);
 };
@@ -36,7 +39,7 @@ function ledgerTable(rows) {
 
 const accountViews = {
   // ---------- Account (profile) ----------
-  account: ({ u, stats, values, updates = [], errors = [], pwErrors = [], csrf, rate, telegramOn = false }) => `
+  account: ({ u, stats, values, updates = [], errors = [], pwErrors = [], csrf, rate, telegramOn = false, member = null, invite = null }) => `
     <section class="card profile-head">
       <span class="avatar big" aria-hidden="true">${esc(firstChar(u.name || u.email).toUpperCase())}</span>
       <div class="profile-id">
@@ -53,6 +56,8 @@ const accountViews = {
       <div class="stat"><span class="stat-n">${usd(stats.spent)}</span><span class="stat-l">${t('Total spent')}</span>
         <span class="stat-s">${stats.last ? t('Last order {date}', { date: esc(dateOnly(stats.last)) }) : '&nbsp;'}</span></div>
     </div>
+    ${memberCard(member)}
+    ${inviteCard(invite)}
     ${telegramOn ? `<section class="card tg-card" id="telegram">
       <span class="tg-ico" aria-hidden="true">✈️</span>
       <div class="tg-text">${u.tg_chat_id

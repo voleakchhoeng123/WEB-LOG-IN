@@ -344,3 +344,33 @@ document.querySelectorAll('[data-fill]').forEach(function (b) {
     if (box) { box.value = b.getAttribute('data-value'); box.focus(); }
   });
 });
+
+// Flash sale countdown: "Ends in 2h 05m 09s". When it reaches zero the page reloads to show the normal price.
+(function () {
+  var boxes = document.querySelectorAll('.countdown[data-ends]');
+  if (!boxes.length) return;
+  var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+  function tick() {
+    var now = Date.now(); var over = false;
+    boxes.forEach(function (b) {
+      var left = Math.max(0, Number(b.getAttribute('data-ends')) - now);
+      if (left === 0) { over = true; return; }
+      var s = Math.floor(left / 1000); var d = Math.floor(s / 86400); var h = Math.floor((s % 86400) / 3600);
+      var m = Math.floor((s % 3600) / 60); var sec = s % 60;
+      b.textContent = b.getAttribute('data-label') + ' ' + (d ? d + 'd ' : '') + h + 'h ' + pad(m) + 'm ' + pad(sec) + 's';
+    });
+    if (over) { clearInterval(timer); setTimeout(function () { location.reload(); }, 1500); }
+  }
+  var timer = setInterval(tick, 1000); tick();
+})();
+
+// "Copy" next to the invite link.
+document.querySelectorAll('[data-copy]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var box = b.parentNode.querySelector('[data-copy-src]');
+    if (!box) return;
+    var done = function () { var old = b.textContent; b.textContent = b.getAttribute('data-done'); setTimeout(function () { b.textContent = old; }, 1500); };
+    if (navigator.clipboard) navigator.clipboard.writeText(box.value).then(done, function () { box.select(); });
+    else { box.select(); try { document.execCommand('copy'); done(); } catch (e) { /* the text is selected: they can copy it */ } }
+  });
+});

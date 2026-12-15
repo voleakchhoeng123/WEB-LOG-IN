@@ -16,6 +16,8 @@ const NOTICE_TEXT = {
   'topup.approved': 'Your top-up was approved: {amount} was added to your balance.',
   'topup.rejected': 'Your top-up request of {amount} was not approved.',
   'stock.back': '{name} is back in stock.',
+  'referral.reward': 'Your friend made their first order: {amount} was added to your balance.',
+  'referral.welcome': 'Welcome gift: {amount} was added to your balance because a friend invited you.',
 };
 
 const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,7 +29,7 @@ function createNotices({ db, mailer, baseUrl = '', log = console.error }) {
     const text = t(NOTICE_TEXT[n.kind] || n.kind, { no: orderNo(n.ref_id), amount: usd(d.cents || 0), name: d.name || '' });
     return d.note ? `${text} ${t('Reason: {note}', { note: d.note })}` : text;
   };
-  const linkOf = (n) => (n.kind.startsWith('topup.') ? '/wallet' : n.kind.startsWith('stock.') ? `/shop/${n.ref_id}` : `/orders/${n.ref_id}`);
+  const linkOf = (n) => (n.kind.startsWith('topup.') || n.kind.startsWith('referral.') ? '/wallet' : n.kind.startsWith('stock.') ? `/shop/${n.ref_id}` : `/orders/${n.ref_id}`);
 
   // Sends the email for one update. Never throws; the update in the account is there whatever happens.
   async function email(userId, n) {

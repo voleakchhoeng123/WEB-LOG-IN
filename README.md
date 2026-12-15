@@ -538,6 +538,28 @@ merchant credentials).
   account page or `/stop` in the bot unlinks it; if the customer blocks the bot it unlinks by itself.
   The shop's own alerts still go only to `TELEGRAM_CHAT_ID`.
 
+### Flash sales, bundles, member levels and invite a friend
+
+All four are set up in *More → Promotions & Coupons*.
+
+- **Flash sales:** choose a product, a lower price and when it ends (Cambodia time, at most 31 days). The product
+  shows the new price, the old one struck out, "⚡ Flash sale −20%" and a live countdown; the cart and checkout
+  charge the sale price, and each order line keeps the price that was paid. When the time is up the normal price
+  is back by itself. **End now** stops it early.
+- **Bundles:** 2–4 products (each with a quantity) for one lower price. They show as "Buy together and save" on
+  each of their products and as "Bundle deals" on the home page, with **Add bundle to cart**. The saving is taken
+  off at checkout whenever every product of the bundle is in the cart (complete sets only; each item counts in
+  one deal). A bundle with anything out of stock is hidden until it is back.
+- **Member levels** (off until you turn them on): three levels, by default Silver from $50 spent (2% off),
+  Gold from $150 (4%) and VIP from $300 (6%). Only paid orders count. The discount is taken off the products
+  after bundles and before any coupon. The account page shows the level and a bar to the next one; the cart
+  shows "Spend $X more to become Gold".
+- **Invite a friend** (off until you turn it on): each customer gets an invite link (`/r/CODE`) with a Copy
+  button on their account page. When a friend signs up with it and their **first order is paid**, both get the
+  reward in their balance (default $0.50 each, once per friend). Nobody can invite themselves.
+- Orders keep each saving separately (bundle, member, coupon). They show on the order page, the review step and
+  in the Telegram sale alert, and every change on this page is in the Activity Logs.
+
 
 ## Look and feel
 

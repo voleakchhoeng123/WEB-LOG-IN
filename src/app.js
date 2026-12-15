@@ -224,6 +224,7 @@ function createApp(config = {}) {
     const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const { lastInsertRowid } = q.insertUser.run(email, name, hash, null, Date.now());
     if (phone || contact) db.prepare('UPDATE users SET phone = ?, contact = ? WHERE id = ?').run(phone, contact || null, Number(lastInsertRowid));
+    if (req.session.ref) app.locals.promos?.attach(Number(lastInsertRowid), Number(req.session.ref)); // came from a friend's invite link
     if (verify.required) {
       db.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?').run(Number(lastInsertRowid));
       await verify.send({ id: Number(lastInsertRowid), name, email });
@@ -432,6 +433,7 @@ function createApp(config = {}) {
         if (!user) {
           const { lastInsertRowid } = q.insertUser.run(email, info.name || email.split('@')[0], null, info.sub, Date.now());
           user = { id: Number(lastInsertRowid) };
+          if (req.session.ref) app.locals.promos?.attach(user.id, Number(req.session.ref));
         }
         verify.markVerified(user.id); // Google has checked this address
         await logIn(req, user);

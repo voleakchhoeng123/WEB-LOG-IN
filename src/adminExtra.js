@@ -6,6 +6,7 @@ const { usd, parseUsd } = require('./money');
 const { MAX_BALANCE } = require('./wallet');
 const { PAYMENT_ORDER, PAYMENT_LABEL } = require('./shopData');
 const { GROUPS } = require('./activity');
+const { adminSections } = require('./promosViews');
 const { adminViews: av } = require('./adminViews');
 const numbering = require('./numbering');
 const { can, permissionsOf } = require('./staff');
@@ -17,7 +18,7 @@ const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 const LIST_PER_PAGE = 50;
 const { pageOf } = require('./views');
 
-function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }), khqrTest = null, payQr = null }) {
+function registerAdminExtra(app, { promos = null, db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }), khqrTest = null, payQr = null }) {
   const qrUrls = () => payQr?.urls() || {};
   const one = (sql, ...a) => db.prepare(sql).get(...a);
   const all = (sql, ...a) => db.prepare(sql).all(...a);
@@ -300,8 +301,14 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
   });
 
   // ---------- Promotions: the lifetime top-up bonus, and coupon codes ----------
-  const promoPage = (req, res, extra = {}, status = 200) => res.status(status).send(render(req, 'Promotions & Coupons', av.promotions({
-    bonus: settings.topupBonus(), coupons: coupons.list(), csrf: csrfToken(req), ...extra })));
+  // Flash sales, bundles, member levels and invite rewards are on the same page (promosViews.js; their routes are in promosRoutes.js).
+  const promoPage = (req, res, extra = {}, status = 200) => {
+    const csrf = csrfToken(req);
+    const more = promos ? adminSections({ sales: promos.sales(), bundles: promos.bundles(), loyalty: promos.loyalty(), referral: promos.referral(), csrf,
+      products: db.prepare('SELECT id, name, name_km, price_cents FROM products WHERE active = 1 ORDER BY name').all(), ...(extra.promo || {}) }) : '';
+    return res.status(status).send(render(req, 'Promotions & Coupons', av.promotions({ bonus: settings.topupBonus(), coupons: coupons.list(), csrf, more, ...extra })));
+  };
+  app.locals.promoPage = promoPage;
   app.get('/admin/promotions', requireAdmin, (req, res) => promoPage(req, res));
 
   app.post('/admin/promotions', requireAdmin, (req, res) => {

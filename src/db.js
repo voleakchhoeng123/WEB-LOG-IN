@@ -300,6 +300,22 @@ function openDb(file) {
       PRIMARY KEY (user_id, product_id)
     );
 
+    -- Bundle deals: several products bought together for one lower price. The saving is taken off at checkout.
+    CREATE TABLE IF NOT EXISTS bundles (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      name        TEXT NOT NULL,
+      name_km     TEXT,
+      price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+      active      INTEGER NOT NULL DEFAULT 1,
+      created_at  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS bundle_items (
+      bundle_id   INTEGER NOT NULL REFERENCES bundles(id) ON DELETE CASCADE,
+      product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      qty         INTEGER NOT NULL DEFAULT 1 CHECK (qty > 0),
+      PRIMARY KEY (bundle_id, product_id)
+    );
+
     -- A one-time link from the account page to the shop's Telegram bot, to link the customer's Telegram.
     CREATE TABLE IF NOT EXISTS tg_links (
       token_hash  TEXT PRIMARY KEY,             -- sha256 of the token in the t.me link
@@ -345,11 +361,20 @@ function openDb(file) {
     ['users', 'totp_recovery', "TEXT NOT NULL DEFAULT '[]'"],          // SHA-256 of the unused recovery codes (JSON list)
     ['users', 'tg_chat_id', 'TEXT'],                                  // the customer's own Telegram chat, for order updates (NULL = not linked)
     ['users', 'tg_name', 'TEXT'],                                     // their Telegram name, shown on the account page
+    ['products', 'sale_price_cents', 'INTEGER'],                      // flash sale price (NULL = no sale)
+    ['products', 'sale_ends_at', 'INTEGER'],                          // the sale stops by itself at this time
+    ['orders', 'bundle_cents', 'INTEGER NOT NULL DEFAULT 0'],         // bundle deals taken off the subtotal
+    ['orders', 'loyalty_cents', 'INTEGER NOT NULL DEFAULT 0'],        // member (loyalty level) discount taken off the subtotal
+    ['orders', 'loyalty_level', 'TEXT'],                              // the level the customer had when ordering
+    ['users', 'referral_code', 'TEXT'],                               // their own invite code (made the first time it is shown)
+    ['users', 'referred_by', 'INTEGER'],                              // who invited them
+    ['users', 'referral_paid_at', 'INTEGER'],                         // when the invite reward was given (once, after their first paid order)
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
     }
   }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_referral ON users(referral_code) WHERE referral_code IS NOT NULL');
   return db;
 }
 

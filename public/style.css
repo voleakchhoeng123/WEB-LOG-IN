@@ -1031,3 +1031,38 @@ tr.row-off td{opacity:.55}
 .tg-card p{margin:0}
 .tg-ico{font-size:1.6rem}
 .tg-text{flex:1;min-width:200px}
+
+/* Flash sales */
+.price-line.on-sale .price{color:#c2410c}
+.was{color:var(--muted);font-size:.85em;margin-left:4px}
+.flash-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 6px;font-size:.82rem}
+.flash-tag{background:#c2410c;color:#fff;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap}
+.countdown{font-variant-numeric:tabular-nums;color:#c2410c;font-weight:600;white-space:nowrap}
+.sale-tag{background:#c2410c;color:#fff;border-radius:999px;padding:1px 7px;font-size:.75rem;font-weight:700}
+
+/* Bundles */
+.bundle-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;margin-bottom:8px}
+.bundle-card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:8px}
+.bundle-top{display:flex;flex-direction:column;gap:6px}
+.bundle-tag{align-self:flex-start;background:#fff3e8;color:#c2410c;border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:700}
+.bundle-items{margin:0;padding-left:18px;font-size:.92rem}
+.bundle-price{margin:0}
+.bundle-card form{margin-top:auto}
+.save-note{margin:0;color:#15803d;font-weight:600;font-size:.9rem}
+.bundle-pick{display:grid;gap:8px;margin:6px 0 10px}
+.bundle-pick-row{display:grid;grid-template-columns:1fr 80px;gap:8px}
+.level-grid{display:grid;grid-template-columns:1.2fr 1fr .8fr;gap:8px;margin:10px 0}
+
+/* Member level and invite cards */
+.member-note{margin:10px 0 0;font-size:.88rem;color:var(--muted)}
+.member-card{display:flex;flex-direction:column;gap:8px}
+.member-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.member-badge{background:linear-gradient(135deg,#f59e0b,#c2410c);color:#fff;font-weight:700;border-radius:999px;padding:4px 12px}
+.member-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden}
+.member-bar span{display:block;height:100%;background:linear-gradient(90deg,#f59e0b,#c2410c)}
+.member-card p{margin:0}
+.invite-card h2{font-size:1.05rem}
+.copy-row{display:flex;gap:8px;margin:8px 0}
+.copy-row input{flex:1;min-width:0}
+.member-card,.invite-card{margin-bottom:20px}
+#flash form > .btn,#bundles form > .btn{margin-top:10px}

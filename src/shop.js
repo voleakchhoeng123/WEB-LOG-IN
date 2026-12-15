@@ -10,6 +10,8 @@ const { createSettings } = require('./settings');
 const { createWallet } = require('./wallet');
 const { createTgActions } = require('./tgActions');
 const { createExtras } = require('./extras');
+const { createPromos, livePrice } = require('./promos');
+const { registerPromos } = require('./promosRoutes');
 const { registerExtras } = require('./extrasRoutes');
 const { gate, can, firstAllowedPath } = require('./staff');
 const { registerStaff } = require('./staffRoutes');
@@ -75,8 +77,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     takeStock: db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?'),
     giveStock: db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?'),
     insertOrder: db.prepare(`INSERT INTO orders (user_id, payment_method, subtotal_cents, delivery_cents, total_cents, khr_rate,
-      ship_name, ship_phone, ship_province, ship_address, note, is_digital, contact, account_info, fee_cents, coupon_code, discount_cents, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+      ship_name, ship_phone, ship_province, ship_address, note, is_digital, contact, account_info, fee_cents, coupon_code, discount_cents,
+      bundle_cents, loyalty_cents, loyalty_level, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     setDelivery: db.prepare('UPDATE orders SET delivery_info = ? WHERE id = ?'),
     setStock: db.prepare('UPDATE products SET stock = ? WHERE id = ?'),
     addStock: db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?'),
@@ -182,11 +185,21 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   // Approve / Reject buttons under Telegram top-up messages (started by server.js).
   // Buy again, saved player IDs, reviews, back-in-stock alerts and the customer's own Telegram updates (extras.js).
   const extras = createExtras({ db, notices, notifier });
+  // Flash sales, bundles, invite rewards and member levels (promos.js).
+  const promos = createPromos({ db, wallet, notices, tx });
+  app.locals.promos = promos;
+  // Bundle savings and the member discount for a cart: { bundle, member, cents }.
+  const offersFor = (req, lines) => {
+    const bundle = promos.cartDeals(lines);
+    const member = req.user && !req.user.is_admin ? promos.memberDiscount(req.user.id, sumLines(lines) - bundle.cents) : { cents: 0, level: null };
+    return { bundle, member, cents: bundle.cents + member.cents };
+  };
   if (notifier.configured) notices.setTelegram(extras.send);
   app.locals.tgActions = createTgActions({ db, notifier, wallet, notices, activity, tx, onMessage: extras.onMessage, log: (m) => console.error(m) });
   // Customers waiting for a sold-out product hear about it right after the change that put it back (and once a minute).
-  app.use((req, res, next) => { if (req.method === 'POST') res.on('finish', () => { extras.scanStock(); }); next(); });
-  setInterval(() => extras.scanStock(), 60 * 1000).unref();
+  // Invite rewards are given once the friend's first order is paid (checked the same way).
+  app.use((req, res, next) => { if (req.method === 'POST') res.on('finish', () => { extras.scanStock(); promos.scanReferrals(); }); next(); });
+  setInterval(() => { extras.scanStock(); promos.scanReferrals(); }, 60 * 1000).unref();
   app.use((req, res, next) => { if (/^\/((shop|cart|checkout|orders|admin)(\/|$)|$)/.test(req.path)) expireUnpaid(); next(); });
   // After every change that can move stock (a sale, a stock edit, a cancellation) check whether anything just ran low,
   // and tell the shop's Telegram once. Runs after the answer has gone out, so it can never slow a page down.
@@ -270,7 +283,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
       const p = q.product.get(Number(id));
       if (!p || !p.active || p.stock < 1) continue;
       const n = Math.min(Number(qty) || 0, p.stock, MAX_QTY);
-      if (n > 0) lines.push({ product: p, qty: n, total: p.price_cents * n });
+      const live = livePrice(p); // a flash sale changes the price until it ends; the order line keeps what was paid
+      const product = live === p.price_cents ? p : { ...p, price_cents: live, _was: p.price_cents };
+      if (n > 0) lines.push({ product, qty: n, total: live * n });
     }
     return lines;
   }
@@ -297,7 +312,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const present = new Set(q.typesPresent.all().map((r) => r.t));
     res.send(render(req, 'Home', sv.home({
       user: req.user, fresh, best, categories: q.categoriesShop.all(), types: PRODUCT_TYPES.filter((k) => present.has(k)),
-      rate, csrf: csrfToken(req), accepted: methods().filter((m) => m !== 'cod').concat(methods().includes('cod') ? ['cod'] : []), productCount: total })));
+      bundles: promos.shopBundles().slice(0, 3), rate, csrf: csrfToken(req), accepted: methods().filter((m) => m !== 'cod').concat(methods().includes('cod') ? ['cod'] : []), productCount: total })));
   });
 
   // ---------- Catalog ----------
@@ -323,7 +338,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const me = req.user && !req.user.is_admin ? req.user.id : null;
     const reviews = { summary: extras.summary(p.id), list: extras.reviewsOf(p.id), mine: me ? extras.myReview(me, p.id) : null, canReview: me ? extras.bought(me, p.id) : false };
     res.send(render(req, productNames(p).main, sv.product({ p, rate, csrf: csrfToken(req), category: p.category_id ? q.categoryOne.get(p.category_id) : null,
-      reviews, watching: me ? extras.watching(me, p.id) : false, signedIn: !!req.user })));
+      reviews, watching: me ? extras.watching(me, p.id) : false, signedIn: !!req.user, bundles: promos.bundlesFor(p.id) })));
   });
 
   // ---------- Cart ----------
@@ -339,7 +354,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   app.get('/cart', (req, res) => {
     const lines = cartLines(req);
-    res.send(render(req, 'Cart', sv.cart({ lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), suggestions: lines.length ? [] : suggest() })));
+    res.send(render(req, 'Cart', sv.cart({ lines, subtotal: sumLines(lines), offers: offersFor(req, lines), member: req.user && !req.user.is_admin ? promos.memberOf(req.user.id) : null,
+      rate, csrf: csrfToken(req), suggestions: lines.length ? [] : suggest() })));
   });
 
   app.post('/cart/add', notAdmin, (req, res) => {
@@ -392,9 +408,10 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const lines = cartLines(req);
     if (!lines.length) return emptyCart(req, res);
     const digital = allDigital(lines);
+    const offers = offersFor(req, lines);
     res.send(render(req, 'Checkout', sv.checkout({
-      lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: methodsFor(digital), khqrAuto: khqrPay.auto, fees: feesInfo,
-      digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital), coupon: { code: '', discount: 0 },
+      lines, subtotal: sumLines(lines), offers, rate, csrf: csrfToken(req), methods: methodsFor(digital), khqrAuto: khqrPay.auto, fees: feesInfo,
+      digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines) - offers.cents, digital), coupon: { code: '', discount: 0 },
       savedIds: extras.savedIds(req.user.id),
       values: { name: req.user.name, phone: req.user.phone || '', contact: req.user.contact || '', province: req.user.province || '', address: req.user.address || '',
         account_id: extras.savedIds(req.user.id, 1)[0] || '' } })));
@@ -412,10 +429,12 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
       payment: text(req.body.payment), coupon: normCode(req.body.coupon).slice(0, 40),
     };
     const subtotal = sumLines(lines);
-    const coupon = couponFor(req, v.coupon, subtotal);
+    const offers = offersFor(req, lines);
+    const afterOffers = subtotal - offers.cents; // bundles and the member discount first; the coupon is checked against what is left
+    const coupon = couponFor(req, v.coupon, afterOffers);
     const formPage = (errors = [], status = 200) => res.status(status).send(render(req, 'Checkout', sv.checkout({
-      lines, subtotal, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), khqrAuto: khqrPay.auto, fees: feesInfo, digital,
-      needsAccountId: needsAccountId(lines), savedIds: extras.savedIds(req.user.id), wallet: walletInfo(req, subtotal - coupon.discount, digital), values: v, coupon, errors })));
+      lines, subtotal, offers, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), khqrAuto: khqrPay.auto, fees: feesInfo, digital,
+      needsAccountId: needsAccountId(lines), savedIds: extras.savedIds(req.user.id), wallet: walletInfo(req, afterOffers - coupon.discount, digital), values: v, coupon, errors })));
     // '' = Place order, 'confirm' = Confirm and pay, 'edit' = back to the form, 'apply' = check the coupon code
     const step = text(req.body.step);
     if (step === 'edit') return formPage(); // from the review page: show the form again with what was typed (nothing is checked or paid)
@@ -441,7 +460,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     if (coupon.error) errors.push(coupon.error);
     const delivery = digital ? 0 : deliveryFee(v.province);
     const discount = coupon.discount;
-    const orderTotal = subtotal - discount + delivery;
+    const orderTotal = afterOffers - discount + delivery;
     if (!allowed.includes(v.payment)) errors.push('Please choose a payment method.');
     else if (v.payment === 'wallet' && wallet.balance(req.user.id) < orderTotal) {
       errors.push('Your account balance is not enough for this order. Please top up first.');
@@ -452,7 +471,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     // Placing the order never pays by itself; only "Confirm and pay" does, and only for the total that was on screen.
     if (v.payment === 'wallet' && (step !== 'confirm' || Number(req.body.expect) !== orderTotal)) {
       return res.send(render(req, 'Confirm your order', sv.checkoutConfirm({
-        lines, subtotal, discount, coupon: coupon.code, delivery, total: orderTotal, balance: wallet.balance(req.user.id),
+        lines, subtotal, offers, discount, coupon: coupon.code, delivery, total: orderTotal, balance: wallet.balance(req.user.id),
         values: v, digital, rate, csrf: csrfToken(req),
         errors: step === 'confirm' ? ['The total changed. Please check it and confirm again.'] : [] })));
     }
@@ -470,12 +489,12 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
           }
         }
         if (coupon.code) { // checked again here: the last use of a limited code cannot be taken by two orders at once
-          const again = coupons.check(coupon.code, req.user.id, subtotal);
+          const again = coupons.check(coupon.code, req.user.id, afterOffers);
           if (again.error || again.discount !== discount) throw new ShopError(again.error ? t(again.error, { min: usd(again.min || 0) }) : t('The total changed. Please check it and confirm again.'));
         }
         const { lastInsertRowid } = q.insertOrder.run(req.user.id, v.payment, subtotal, delivery, orderTotal, rate,
           v.name, phone, digital ? '' : v.province, digital ? '' : v.address, v.note, digital ? 1 : 0, digital ? v.contact : '',
-          wantsId ? v.account_id : '', fee, coupon.code || null, discount, Date.now());
+          wantsId ? v.account_id : '', fee, coupon.code || null, discount, offers.bundle.cents, offers.member.cents, offers.member.level?.name || null, Date.now());
         for (const l of lines) q.insertItem.run(lastInsertRowid, l.product.id, l.product.name, l.product.name_km, l.product.price_cents, l.qty, l.product.cost_cents);
         // Products delivered from a list: take the next unused links/codes for this order (oldest first).
         for (const l of lines.filter((x) => x.product.delivery_mode === 'items')) {
@@ -1115,7 +1134,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   registerExtras(app, { db, extras, render, csrfToken, flash, limiter, requireUser, requireAdmin, notAdmin, notFound, toId, text, notifier, activity });
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, payQr });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
-  registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay, payQr });
+  registerPromos(app, { db, promos, render, csrfToken, flash, requireAdmin, notAdmin, notFound, toId, text, activity, MAX_QTY });
+  registerAdminExtra(app, { promos, db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay, payQr });
 }
 
 module.exports = { registerShop, normalizePhone };

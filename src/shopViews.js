@@ -10,6 +10,15 @@ const MAX_QTY = 20;
 const { imageOf } = require('./photos');
 const price = (cents, rate) =>
   `<span class="price">${usd(cents)}</span> <span class="khr">≈ ${khr(cents, rate)}</span>`;
+const { liveSale } = require('./promos');
+const { bundleSection } = require('./promosViews');
+// The price of a product right now: a flash sale shows the old price struck out and a countdown.
+const livePriceLine = (p, rate, cls = 'price-line') => {
+  const sale = liveSale(p);
+  if (!sale) return `<p class="${cls}">${price(p.price_cents, rate)}</p>`;
+  return `<p class="${cls} on-sale">${price(sale.price, rate)} <s class="was">${usd(sale.was)}</s></p>
+    <p class="flash-line"><span class="flash-tag">⚡ ${t('Flash sale')} −${sale.pct}%</span> <span class="countdown" data-ends="${sale.ends}" data-label="${esc(t('Ends in'))}">${t('Ends {when}', { when: esc(when(sale.ends)) })}</span></p>`;
+};
 const { orderNo } = require('./numbering'); // how order numbers look is a setting
 const when = (ms) => new Date(ms).toLocaleString(getLang() === 'km' ? 'km-KH-u-nu-latn' : 'en-GB',
   { timeZone: 'Asia/Phnom_Penh', dateStyle: 'medium', timeStyle: 'short' });
@@ -257,6 +266,20 @@ const reviewsSection = (p, { summary, list, mine, canReview }, csrf) => {
         : `<p class="muted-sm">${t('No reviews yet. Be the first!')}</p>`}
     </section>`;
 };
+// Bundle deals and the member discount, as summary rows (cart, checkout, confirm and the order page).
+const NO_OFFERS = { bundle: { cents: 0, deals: [] }, member: { cents: 0, level: null }, cents: 0 };
+const offerRows = (offers = NO_OFFERS) => [
+  ...offers.bundle.deals.map((d) => [`🎁 ${esc(productNames(d).main)}${d.sets > 1 ? ` × ${d.sets}` : ''}`, `<span class="ok-text">−${usd(d.cents)}</span>`]),
+  ...(offers.member.cents ? [[`⭐ ${t('{level} member discount', { level: esc(t(offers.member.level.name)) })}`, `<span class="ok-text">−${usd(offers.member.cents)}</span>`]] : []),
+];
+// A line under the cart total: the member level, or how far the next one is.
+const memberNote = (m) => {
+  if (!m || !m.enabled) return '';
+  if (m.level && !m.next) return `<p class="member-note">⭐ ${t('You are a {level} member: {pct}% off everything.', { level: esc(t(m.level.name)), pct: m.level.pct })}</p>`;
+  if (!m.next) return '';
+  return `<p class="member-note">⭐ ${m.level ? `${t('You are a {level} member: {pct}% off everything.', { level: esc(t(m.level.name)), pct: m.level.pct })} ` : ''}${t('Spend {amount} more to become {level} and get {pct}% off.', { amount: usd(m.next.need), level: esc(t(m.next.name)), pct: m.next.pct })}</p>`;
+};
+
 // "Buy again": the items of a past order go back in the cart.
 const buyAgain = (id, csrf, size = '') => `<form method="post" action="/orders/${id}/reorder" class="buy-again">${csrfInput(csrf)}
   <button class="btn ghost ${size}">↻ ${t('Buy again')}</button></form>`;
@@ -274,7 +297,7 @@ const productGrid = (products, rate, csrf) => `<div class="grid">${products.map(
       ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
       ${digitalTag(p)}
       ${ratingLine(p._rating)}
-      <p class="price-line">${price(p.price_cents, rate)}</p>
+      ${livePriceLine(p, rate)}
       ${stockNote(p)}
       ${p.stock > 0 ? `<form method="post" action="/cart/add">${csrfInput(csrf)}
         <input type="hidden" name="product_id" value="${p.id}"><input type="hidden" name="qty" value="1">
@@ -311,7 +334,7 @@ const shopViews = {
       : `<section class="card solo"><p>${q ? t('No products match your search.') : t('No products yet. Please check back soon.')}</p></section>`}`,
 
   // The storefront: what a shopper sees first. `user` is a customer or null (admins have their own Home card).
-  home: ({ user, fresh, best, categories, types, rate, csrf, accepted, productCount }) => `
+  home: ({ user, fresh, best, categories, types, rate, csrf, accepted, productCount, bundles = [] }) => `
     ${user ? `<section class="card welcome-bar">
         <span class="avatar" aria-hidden="true">${esc(firstChar(user.name || user.email).toUpperCase())}</span>
         <div><h1>${t('Welcome, {name}', { name: esc(user.name) })}</h1>
@@ -340,6 +363,7 @@ const shopViews = {
       ${productGrid(fresh, rate, csrf)}`
       : `<section class="card solo"><p>${t('No products yet. Please check back soon.')}</p></section>`}
     ${best.length ? `<div class="section-head home-head"><h2>${t('Best sellers')}</h2></div>${productGrid(best, rate, csrf)}` : ''}
+    ${bundleSection(bundles, csrf, rate)}
     <div class="section-head home-head"><h2>${t('How it works')}</h2></div>
     <ol class="steps">
       <li><span class="step-n">1</span><div><h3>${t('Choose a product')}</h3><p>${t('Pick a game top-up, gift card, subscription or software.')}</p></div></li>
@@ -348,7 +372,7 @@ const shopViews = {
     </ol>
     ${accepted.length ? `<p class="accepted"><strong>${t('We accept')}</strong> ${accepted.map((m) => `<span class="tag">${esc(payText(m))}</span>`).join(' ')}</p>` : ''}`,
 
-  product: ({ p, rate, csrf, category = null, reviews = { summary: { count: 0, avg: 0 }, list: [], mine: null, canReview: false }, watching = false, signedIn = false }) => {
+  product: ({ p, rate, csrf, category = null, reviews = { summary: { count: 0, avg: 0 }, list: [], mine: null, canReview: false }, watching = false, signedIn = false, bundles = [] }) => {
     const n = productNames(p);
     return `
     ${backButton('/shop', t('← All products'), category ? [{ href: `/shop?category=${category.id}`, label: localName(category) }] : [])}
@@ -359,7 +383,7 @@ const shopViews = {
         ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
         ${reviews.summary.count ? `<a class="rating-link" href="#reviews">${ratingLine(reviews.summary)}</a>` : ''}
         ${digitalTag(p)}${p.is_digital ? `<p class="muted-sm">${t('Digital product: nothing is shipped. Your code or link is sent to you after payment.')}</p>` : ''}
-        <p class="price-line big">${price(p.price_cents, rate)}</p>
+        ${livePriceLine(p, rate, 'price-line big')}
         ${p.description ? `<p>${esc(p.description).replace(/\n/g, '<br>')}</p>` : ''}
         ${stockNote(p)}
         ${p.stock > 0 ? `
@@ -385,10 +409,11 @@ const shopViews = {
         </div>`}
       </div>
     </section>
+    ${bundleSection(bundles, csrf, rate, 'Buy together and save')}
     ${reviewsSection(p, reviews, csrf)}`;
   },
 
-  cart: ({ lines, subtotal, rate, csrf, suggestions = [] }) => (!lines.length
+  cart: ({ lines, subtotal, offers = NO_OFFERS, member = null, rate, csrf, suggestions = [] }) => (!lines.length
     ? emptyState({ icon: ICONS.cart, title: t('Your cart is empty.'), text: t('Add a game top-up, gift card, subscription or software and it will wait for you here.'),
       actions: `<a class="btn" href="/shop">${t('Browse products')}</a>`,
       suggestions: suggestions.length ? `<div class="section-head home-head"><h2>${t('You might like')}</h2></div>${productGrid(suggestions, rate, csrf)}` : '' })
@@ -403,7 +428,7 @@ const shopViews = {
             <a class="line-img" href="/shop/${l.product.id}" tabindex="-1" aria-hidden="true">${thumb(l.product)}</a>
             <div class="line-main">
               <a href="/shop/${l.product.id}">${esc(productNames(l.product).main)}</a>
-              <div class="muted-sm">${price(l.product.price_cents, rate)} ${t('each')}</div>
+              <div class="muted-sm">${l.product._was ? `<s>${usd(l.product._was)}</s> ` : ''}${price(l.product.price_cents, rate)} ${t('each')}${l.product._was ? ` <span class="sale-tag">${t('Sale')}</span>` : ''}</div>
               <div class="line-actions">
                 <form method="post" action="/cart/update" class="qty-step" aria-label="${esc(t('Quantity'))}">
                   ${hidden}
@@ -424,15 +449,17 @@ const shopViews = {
       </section>
       <aside class="card summary">
         <h2>${t('Summary')}</h2>
-        ${summaryRows([[t('Subtotal'), usd(subtotal)], [t('Delivery'), t('Calculated at checkout')],
-          [t('Total'), `<strong>${usd(subtotal)}</strong><span class="sum-khr">≈ ${khr(subtotal, rate)}</span>`, 'total']])}
+        ${summaryRows([[t('Subtotal'), usd(subtotal)], ...offerRows(offers), [t('Delivery'), t('Calculated at checkout')],
+          [t('Total'), `<strong>${usd(subtotal - offers.cents)}</strong><span class="sum-khr">≈ ${khr(subtotal - offers.cents, rate)}</span>`, 'total']])}
+        ${offers.cents ? `<p class="save-note">🎉 ${t('You save {amount}', { amount: usd(offers.cents) })}</p>` : ''}
+        ${memberNote(member)}
         <a class="btn full" href="/checkout">${t('Checkout')}</a>
         ${lines.every((l) => l.product.is_digital) ? `<p class="cart-note">⚡ ${t('Digital items are delivered right after payment.')}</p>` : ''}
         <p class="center-link"><a href="/shop">${t('Continue shopping')}</a></p>
       </aside>
     </div>`),
 
-  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, khqrAuto = false, fees, digital = false, needsAccountId = false, savedIds = [], wallet = null, coupon = { code: '', discount: 0 } }) => `
+  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, khqrAuto = false, fees, digital = false, needsAccountId = false, savedIds = [], wallet = null, coupon = { code: '', discount: 0 }, offers = NO_OFFERS }) => { const due = subtotal - offers.cents - coupon.discount; return `
     ${backButton('/cart', t('← Cart'))}
     <h1>${t('Checkout')}</h1>
     <div class="split">
@@ -472,10 +499,10 @@ const shopViews = {
             ${coupon.discount ? `<p class="ok-text">${t('Coupon {code} applied: {amount} off.', { code: esc(coupon.code), amount: usd(coupon.discount) })}</p>` : ''}
           </div>
           <div class="pay-total">
-            <span>${digital ? t('Total') : t('Subtotal')}<small>${digital ? `≈ ${khr(subtotal - coupon.discount, rate)}` : t('Delivery fee added next')}</small></span>
-            <strong>${usd(subtotal - coupon.discount)}</strong>
+            <span>${digital ? t('Total') : t('Subtotal')}<small>${digital ? `≈ ${khr(due, rate)}` : t('Delivery fee added next')}</small></span>
+            <strong>${usd(due)}</strong>
           </div>
-          <button class="btn full">${digital ? t('Place order · {amount}', { amount: usd(subtotal - coupon.discount) }) : t('Place order')}</button>
+          <button class="btn full">${digital ? t('Place order · {amount}', { amount: usd(due) }) : t('Place order')}</button>
         </form>
       </section>
       <aside class="card summary">
@@ -483,17 +510,18 @@ const shopViews = {
         <ul class="mini">${lines.map((l) => `<li><span>${esc(productNames(l.product).main)} × ${l.qty}</span><span>${usd(l.total)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(subtotal)],
+          ...offerRows(offers),
           ...(coupon.discount ? [[t('Coupon {code}', { code: esc(coupon.code) }), `<span class="ok-text">−${usd(coupon.discount)}</span>`]] : []),
           [t('Delivery'), digital ? t('Digital: no delivery fee') : `${usd(fees.phnomPenh)} ${esc(t('Phnom Penh'))}<br>${usd(fees.other)} ${t('other provinces')}`],
-          ...(digital ? [[t('Total'), `<strong>${usd(subtotal - coupon.discount)}</strong>`, 'total']] : []),
+          ...(digital ? [[t('Total'), `<strong>${usd(due)}</strong>`, 'total']] : []),
         ])}
-        <p class="khr-line">${digital ? t('Total') : t('Subtotal')} ≈ ${khr(subtotal - coupon.discount, rate)}</p>
+        <p class="khr-line">${digital ? t('Total') : t('Subtotal')} ≈ ${khr(due, rate)}</p>
         ${digital ? '' : `<p class="muted-sm">${t('The delivery fee is added when you place the order.')}</p>`}
       </aside>
-    </div>`,
+    </div>`; },
 
   // The review step before money leaves the balance. Nothing has been paid or reserved when this page is shown.
-  checkoutConfirm: ({ lines, subtotal, discount = 0, coupon = '', delivery, total, balance, values, digital, rate, csrf, errors = [] }) => {
+  checkoutConfirm: ({ lines, subtotal, offers = NO_OFFERS, discount = 0, coupon = '', delivery, total, balance, values, digital, rate, csrf, errors = [] }) => {
     const hidden = ['name', 'phone', 'province', 'address', 'contact', 'account_id', 'note', 'payment', 'coupon']
       .map((k) => `<input type="hidden" name="${k}" value="${esc(values[k] ?? '')}">`).join('');
     return `
@@ -507,6 +535,7 @@ const shopViews = {
         <ul class="mini">${lines.map((l) => `<li><span>${esc(productNames(l.product).main)} × ${l.qty}</span><span>${usd(l.total)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(subtotal)],
+          ...offerRows(offers),
           ...(discount ? [[t('Coupon {code}', { code: esc(coupon) }), `<span class="ok-text">−${usd(discount)}</span>`]] : []),
           [t('Delivery'), usd(delivery)],
           [t('Total'), `<strong>${usd(total)}</strong>`, 'total'],
@@ -579,6 +608,8 @@ const shopViews = {
         <ul class="mini big">${items.map((i) => `<li><span>${esc(productNames(i).main)} × ${i.qty}</span><span>${usd(i.unit_price_cents * i.qty)}</span></li>`).join('')}</ul>
         ${summaryRows([
           [t('Subtotal'), usd(o.subtotal_cents)],
+          ...(o.bundle_cents ? [[`🎁 ${t('Bundle deal')}`, `−${usd(o.bundle_cents)}`]] : []),
+          ...(o.loyalty_cents ? [[`⭐ ${t('{level} member discount', { level: esc(t(o.loyalty_level || 'Member')) })}`, `−${usd(o.loyalty_cents)}`]] : []),
           ...(o.discount_cents ? [[t('Coupon {code}', { code: esc(o.coupon_code || '') }), `−${usd(o.discount_cents)}`]] : []),
           [t('Delivery'), usd(o.delivery_cents)],
           [t('Total'), `<strong>${usd(o.total_cents)}</strong>`, 'total'],

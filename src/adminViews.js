@@ -373,7 +373,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
     <form method="post" action="/admin/backups/run" data-once>${csrfInput(csrf)}<button class="btn">${t('Back up now')}</button></form>`,
 
   // ---------- Promotions ----------
-  promotions: ({ bonus, values, errors = [], csrf, coupons = [], couponValues = {}, couponErrors = [] }) => {
+  promotions: ({ bonus, values, errors = [], csrf, coupons = [], couponValues = {}, couponErrors = [], more = '' }) => {
     const v = values || { enabled: bonus.enabled, pct: String(bonus.pct) };
     return `
     ${crumb('/admin/more', t('← More'))}
@@ -430,7 +430,8 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         <p class="muted-sm">${t('Leave a box empty for no limit. Something is always left to pay, so an order never becomes free.')}</p>
         <button class="btn">${t('Create coupon')}</button>
       </form>
-    </section>`;
+    </section>
+    ${more}`;
   },
 
   // ---------- Sequence ----------

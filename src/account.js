@@ -18,11 +18,20 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
   const stats = (id) => db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(CASE WHEN status IN ${SALES} THEN total_cents ELSE 0 END), 0) AS spent,
     MAX(created_at) AS last FROM orders WHERE user_id = ?`).get(id);
 
+  // Member level and the invite link (promos.js).
+  const promoCards = (req, u) => {
+    const promos = app.locals.promos;
+    if (!promos) return {};
+    const ref = promos.referral();
+    const code = ref.enabled ? promos.codeOf(u.id) : null;
+    const n = promos.invited(u.id);
+    return { member: promos.memberOf(u.id), invite: code ? { enabled: true, cents: ref.cents, url: `${req.protocol}://${req.get('host')}/r/${code}`, n: n.n, paid: n.paid } : null };
+  };
   const page = (req, res, extra = {}, status = 200) => {
     const u = me(req);
     const updates = notices.list(u.id).map((n) => ({ text: notices.sentence(n), href: notices.linkOf(n), at: n.created_at, fresh: !n.read_at }));
     notices.markAllRead(u.id); // shown now (after reading the list, so this visit still marks which ones are new)
-    res.status(status).send(render(req, 'Account', av.account({ u, updates, stats: stats(u.id), values: valuesOf(u), csrf: csrfToken(req), rate, telegramOn: notifier.configured, ...extra })));
+    res.status(status).send(render(req, 'Account', av.account({ u, updates, stats: stats(u.id), values: valuesOf(u), csrf: csrfToken(req), rate, telegramOn: notifier.configured, ...promoCards(req, u), ...extra })));
   };
 
   app.get('/account', requireUser, notAdmin, (req, res) => page(req, res));
