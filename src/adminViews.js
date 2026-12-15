@@ -1,6 +1,6 @@
 // HTML for the admin pages reached from the bottom menu: More, Customers, Inventory, Payments,
 // Transactions, Delivery, Activity, and a product's list of links / codes. Every value goes through esc().
-const { esc, errorList, field, backButton, qrBox } = require('./views');
+const { esc, errorList, field, backButton, qrBox, pager } = require('./views');
 const { t, productNames, localName } = require('./i18n');
 const { usd } = require('./money');
 const { PAYMENT_ORDER, PAYMENT_LABEL, RANGE_LABEL, STATUS_LABEL } = require('./shopData');
@@ -82,7 +82,7 @@ const adminViews = {
   },
 
   // ---------- Customers ----------
-  customers: ({ customers, filters, total }) => `
+  customers: ({ customers, filters, total, matching = customers.length, page = 1, pages = 1 }) => `
     <h1>${t('Customers')}</h1>
     <p class="page-sub">${t('The people who shop with you. Open a customer to see their orders or suspend their account.')}</p>
     <form class="filter-bar" method="get" action="/admin/customers" role="search" data-autosubmit>
@@ -94,14 +94,15 @@ const adminViews = {
       <div class="filter-actions"><button class="btn small">${t('Filter')}</button>
         ${filters.q || filters.status ? `<a class="btn ghost small" href="/admin/customers">${t('Clear filters')}</a>` : ''}</div>
     </form>
-    ${filters.q || filters.status ? `<p class="muted-sm filter-count">${t('Showing {n} of {total} customers', { n: customers.length, total })}</p>` : ''}
+    ${filters.q || filters.status ? `<p class="muted-sm filter-count">${t('Showing {n} of {total} customers', { n: matching, total })}</p>` : ''}
     ${customers.length ? `<div class="card"><div class="table-wrap"><table>
       <thead><tr><th>${t('Customer')}</th><th>${t('Orders')}</th><th>${t('Total spent')}</th><th>${t('Balance')}</th><th>${t('Last order')}</th></tr></thead>
       <tbody>${customers.map((c) => `<tr>
-        <td><a href="/admin/customers/${c.id}">${esc(c.name)}</a>${c.suspended_at ? ` <span class="badge cancelled">${t('Suspended')}</span>` : ''}<div class="muted-sm">${esc(c.email)}</div></td>
+        <td><a href="/admin/customers/${c.id}">${esc(c.name)}</a>${c.suspended_at ? ` <span class="badge cancelled">${t('Suspended')}</span>` : ''}${c.email_verified_at ? '' : ` <span class="badge pending">${t('Email not confirmed')}</span>`}<div class="muted-sm">${esc(c.email)}</div></td>
         <td>${c.orders}</td><td>${usd(c.spent)}</td><td>${usd(c.balance_cents)}</td><td>${c.last_order ? esc(dateOnly(c.last_order)) : '<span class="muted-sm">—</span>'}</td>
         </tr>`).join('')}</tbody>
-    </table></div></div>` : emptyCard(total ? t('No customers match your filters.') : t('No customers yet.'))}`,
+    </table></div></div>
+    ${pager({ page, pages, href: (n) => `/admin/customers?${new URLSearchParams({ ...(filters.q ? { q: filters.q } : {}), ...(filters.status ? { status: filters.status } : {}), page: String(n) })}` })}` : emptyCard(total ? t('No customers match your filters.') : t('No customers yet.'))}`,
 
   customer: ({ u, orders, stats, requests = [], ledger = [], csrf, canBalance = true }) => {
     const info = (label, value) => `<div><dt>${label}</dt><dd>${value ? esc(value) : '<span class="muted-sm">—</span>'}</dd></div>`;
@@ -559,7 +560,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
   },
 
   // ---------- Transactions: every payment received, read-only ----------
-  transactions: ({ rows, totals, filters, methods }) => `
+  transactions: ({ rows, totals, filters, methods, page = 1, pages = 1 }) => `
     ${crumb('/admin/more', t('← More'))}
     <h1>${t('Transactions')}</h1>
     <p class="page-sub">${t('Every payment you have received (orders that are paid, shipped or delivered).')}</p>
@@ -585,7 +586,7 @@ TELEGRAM_CHAT_ID=-1001234567890</pre></li>
         <td>${esc(when(o.paid_at || o.created_at))}</td><td>${esc(o.ship_name)}</td><td>${esc(payText(o.payment_method))}</td>
         <td>${usd(o.total_cents)}</td><td>${usd(o.fee_cents)}</td><td><strong>${usd(o.total_cents - o.fee_cents)}</strong></td>
         <td>${o.checked_by ? esc(o.checked_by) : '<span class="muted-sm">—</span>'}</td></tr>`).join('')}</tbody>
-    </table></div></div>${totals.orders > rows.length ? `<p class="muted-sm">${t('Showing the newest {n}.', { n: rows.length })}</p>` : ''}`
+    </table></div></div>${pager({ page, pages, href: (n) => `/admin/transactions?${new URLSearchParams({ ...(filters.range ? { range: filters.range } : {}), ...(filters.method ? { method: filters.method } : {}), page: String(n) })}` })}`
       : emptyCard(t('No payments match.'))}`,
 
   // ---------- Delivery ----------

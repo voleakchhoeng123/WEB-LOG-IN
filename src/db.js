@@ -148,6 +148,17 @@ function openDb(file) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
     }
   }
+  // Email confirmation. Accounts that existed before this came in count as confirmed, so nobody is locked out.
+  if (!db.prepare('PRAGMA table_info(users)').all().some((c) => c.name === 'email_verified_at')) {
+    db.exec('ALTER TABLE users ADD COLUMN email_verified_at INTEGER');
+    db.exec('UPDATE users SET email_verified_at = COALESCE(created_at, 0)');
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS email_checks (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL,                -- sha256 of the link's token; the token itself is only in the email
+    expires_at INTEGER NOT NULL,
+    sent_at    INTEGER NOT NULL
+  )`);
   if (!db.prepare('PRAGMA table_info(order_items)').all().some((c) => c.name === 'name_km')) {
     db.exec('ALTER TABLE order_items ADD COLUMN name_km TEXT');
   }

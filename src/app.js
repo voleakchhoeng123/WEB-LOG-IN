@@ -8,6 +8,7 @@ const bcrypt = require('bcryptjs');
 const { openDb } = require('./db');
 const { SqliteStore } = require('./sessionStore');
 const { createMailer } = require('./mailer');
+const { createVerify, registerVerify } = require('./verify');
 const { layout, views, safeNext } = require('./views');
 const { t, detect, runWith } = require('./i18n');
 const { registerShop } = require('./shop');
@@ -70,6 +71,8 @@ function createApp(config = {}) {
   const dummyHash = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 
   const notices = createNotices({ db, mailer, baseUrl: cfg.baseUrl });
+  // New customers confirm their email before checkout and top-ups. On by default when the shop can send email (Gmail set up).
+  const verify = createVerify({ db, mailer, baseUrl: cfg.baseUrl, required: config.verifyEmail ?? mailer.mode === 'gmail' });
 
   const app = express();
   app.disable('x-powered-by');
@@ -158,7 +161,9 @@ function createApp(config = {}) {
     if (req.method !== 'GET') { // after a failed form, stay on the page the form came from
       try { const r = new URL(req.get('referer') || ''); if (r.host === req.get('host')) path = r.pathname + r.search; } catch { /* no referer */ }
     }
-    return layout({ title, body, user, flash, cartCount, path });
+    const unconfirmed = req.user && !verify.isVerified(req.user) && !req.path.startsWith('/verify')
+      ? `<div class="verify-bar">✉️ <span>${t('Please confirm your email: we sent a link to {email}.', { email: escHtml(req.user.email) })}</span> <a class="btn small" href="/verify">${t('Open')}</a></div>` : '';
+    return layout({ title, body: unconfirmed + body, user, flash, cartCount, path });
   }
   const flash = (req, type, text) => { req.session.flash = { type, text }; };
 
@@ -183,6 +188,9 @@ function createApp(config = {}) {
           views.message({ heading: 'Too many attempts', text: 'Please wait 15 minutes and try again.' }))) })
     : (req, res, next) => next();
   const guestOnly = (req, res, next) => (req.user ? res.redirect(req.user.is_admin ? '/admin' : '/') : next());
+
+  // ---------- Email confirmation (also guards checkout and top-ups, so it comes before the shop's routes) ----------
+  registerVerify(app, { db, render, csrfToken, flash, limiter, verify, views, EMAIL_RE, requireGmail: cfg.requireGmail });
 
   // ---------- Pages ----------
 
@@ -215,7 +223,14 @@ function createApp(config = {}) {
     const hash = await bcrypt.hash(password, BCRYPT_ROUNDS);
     const { lastInsertRowid } = q.insertUser.run(email, name, hash, null, Date.now());
     if (phone || contact) db.prepare('UPDATE users SET phone = ?, contact = ? WHERE id = ?').run(phone, contact || null, Number(lastInsertRowid));
-    flash(req, 'success', t('Your account is ready. Welcome!'));
+    if (verify.required) {
+      db.prepare('UPDATE users SET email_verified_at = NULL WHERE id = ?').run(Number(lastInsertRowid));
+      await verify.send({ id: Number(lastInsertRowid), name, email });
+      flash(req, 'success', t('Your account is ready. We sent a link to {email}: open it to confirm your email.', { email }));
+    } else {
+      db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ?').run(Date.now(), Number(lastInsertRowid));
+      flash(req, 'success', t('Your account is ready. Welcome!'));
+    }
     await logIn(req, { id: Number(lastInsertRowid) });
     res.redirect('/');
   });
@@ -366,6 +381,7 @@ function createApp(config = {}) {
         views.reset({ csrf: csrfToken(req), token: req.params.token, errors })));
     }
     q.setPassword.run(await bcrypt.hash(password, BCRYPT_ROUNDS), reset.user_id);
+    verify.markVerified(reset.user_id); // the link came by email, so the address is theirs
     q.clearResets.run(reset.user_id);
     q.killSessions.run(reset.user_id); // log out everywhere else
     flash(req, 'success', t('Password changed. You can log in with your new password.'));
@@ -416,6 +432,7 @@ function createApp(config = {}) {
           const { lastInsertRowid } = q.insertUser.run(email, info.name || email.split('@')[0], null, info.sub, Date.now());
           user = { id: Number(lastInsertRowid) };
         }
+        verify.markVerified(user.id); // Google has checked this address
         await logIn(req, user);
         res.redirect('/');
       } catch (err) {

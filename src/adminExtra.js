@@ -14,6 +14,9 @@ const { periodFor, waitingOrders, SALES, DAY } = require('./dashboard');
 const LOW = 5;
 const ALL_METHODS = ['khqr', ...PAYMENT_ORDER, 'manual', 'wallet'];
 
+const LIST_PER_PAGE = 50;
+const { pageOf } = require('./views');
+
 function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus = () => ({ auto: false, tokenError: null }), khqrTest = null, payQr = null }) {
   const qrUrls = () => payQr?.urls() || {};
   const one = (sql, ...a) => db.prepare(sql).get(...a);
@@ -36,13 +39,15 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     const where = ['u.is_admin = 0']; const params = [];
     if (filters.q) { where.push("(u.name LIKE ? ESCAPE '\\' OR u.email LIKE ? ESCAPE '\\')"); params.push(like(filters.q), like(filters.q)); }
     if (filters.status) where.push(CUSTOMER_SQL[filters.status]);
-    const customers = all(`SELECT u.id, u.name, u.email, u.created_at, u.suspended_at, u.balance_cents,
+    const matching = one(`SELECT COUNT(*) AS n FROM users u WHERE ${where.join(' AND ')}`, ...params).n;
+    const pages = Math.ceil(matching / LIST_PER_PAGE); const page = pageOf(req.query.page, pages);
+    const customers = all(`SELECT u.id, u.name, u.email, u.created_at, u.suspended_at, u.balance_cents, u.email_verified_at,
       (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders,
       (SELECT COALESCE(SUM(o.total_cents), 0) FROM orders o WHERE o.user_id = u.id AND o.status IN ${SALES}) AS spent,
       (SELECT MAX(o.created_at) FROM orders o WHERE o.user_id = u.id) AS last_order
-      FROM users u WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT 300`, ...params);
+      FROM users u WHERE ${where.join(' AND ')} ORDER BY u.id DESC LIMIT ? OFFSET ?`, ...params, LIST_PER_PAGE, (page - 1) * LIST_PER_PAGE);
     const total = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0').n;
-    res.send(render(req, 'Customers', av.customers({ customers, filters, total })));
+    res.send(render(req, 'Customers', av.customers({ customers, filters, total, matching, page, pages })));
   });
 
   const findCustomer = (req, res) => {
@@ -366,10 +371,11 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
     if (range) { where.push('COALESCE(o.paid_at, o.created_at) >= ?'); params.push(periodFor(range).from); }
     if (method) { where.push('o.payment_method = ?'); params.push(method); }
     const clause = where.join(' AND ');
-    const rows = all(`SELECT o.*, a.email AS checked_by FROM orders o LEFT JOIN users a ON a.id = o.paid_by WHERE ${clause}
-      ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC LIMIT 300`, ...params);
     const totals = one(`SELECT COUNT(*) AS orders, COALESCE(SUM(o.total_cents), 0) AS cents, COALESCE(SUM(o.fee_cents), 0) AS fees FROM orders o WHERE ${clause}`, ...params);
-    res.send(render(req, 'Transactions', av.transactions({ rows, totals, filters: { range, method }, methods: ALL_METHODS })));
+    const pages = Math.ceil(totals.orders / LIST_PER_PAGE); const page = pageOf(req.query.page, pages);
+    const rows = all(`SELECT o.*, a.email AS checked_by FROM orders o LEFT JOIN users a ON a.id = o.paid_by WHERE ${clause}
+      ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC LIMIT ? OFFSET ?`, ...params, LIST_PER_PAGE, (page - 1) * LIST_PER_PAGE);
+    res.send(render(req, 'Transactions', av.transactions({ rows, totals, filters: { range, method }, methods: ALL_METHODS, page, pages })));
   });
 
   // ---------- Delivery ----------

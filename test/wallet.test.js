@@ -611,7 +611,7 @@ test('the balance page has a Back to Account button and a Top up button; Account
   assert.match(w, /<p class="back-row"><a class="btn ghost small" href="\/account">← Account<\/a><\/p>/);
   assert.ok(w.indexOf('class="back-row"') < w.indexOf('<h1>Account balance</h1>'), 'the back button is at the top');
   assert.match(w, /<a class="btn small" href="#topup">Top up<\/a>/);
-  assert.match(w, /<section class="card" id="topup">/); // the button lands on the form
+  assert.match(w, /<section class="card topup-card" id="topup">/); // the button lands on the form
   assert.match(w, /<a class="btn ghost small" href="\/shop">Go shopping<\/a>/);
   const a = (await b.req('/account')).html;
   assert.match(a, /<a class="btn small stat-btn" href="\/wallet">Top up<\/a>/);

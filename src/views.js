@@ -115,6 +115,7 @@ const icon = (type) => type === 'error'
 const initial = (str) => (String(str || '?').trim()[0] || '?').toUpperCase();
 
 // `label` is an English key; it is translated here.
+const csrfInput = (csrf) => `<input type="hidden" name="_csrf" value="${esc(csrf)}">`;
 const field = (name, label, type = 'text', value = '', extra = '') => `
   <div class="field">
     <label for="${name}">${esc(t(label))}</label>
@@ -168,7 +169,7 @@ const auth = (card) => `
           <p class="auth-tag">${t('Your digital products, delivered fast.')}</p>
           <ul class="auth-points">
             <li>${t('Codes and links arrive as soon as your order is paid')}</li>
-            <li>${t('Pay with ABA, Wing or ACLEDA')}</li>
+            <li>${t('Pay with KHQR from any bank app')}</li>
             <li>${t('Shop in English or Khmer')}</li>
           </ul>
         </div>
@@ -298,8 +299,27 @@ const views = {
     </section>`,
 
   // `heading` and `text` are English keys, translated here.
+  // Waiting for a new customer to open the link in their email.
+  verifyEmail: ({ u, csrf, next = '', errors = [], email = '' }) => `
+    <section class="card solo verify-card">
+      <div class="verify-icon" aria-hidden="true">✉️</div>
+      <h1>${t('Confirm your email')}</h1>
+      <p>${t('We sent a link to {email}. Open it to confirm your email, then you can check out and top up.', { email: `<strong>${esc(u.email)}</strong>` })}</p>
+      <p class="muted-sm">${t('Not there? Check your spam or promotions folder. The link works for 48 hours.')}</p>
+      ${errorList(errors)}
+      <form method="post" action="/verify/resend">${csrfInput(csrf)}${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
+        <button class="btn full">${t('Send the link again')}</button></form>
+      <details class="verify-fix"${errors.length ? ' open' : ''}><summary>${t('Wrong email address? Fix it')}</summary>
+        <form method="post" action="/verify/email" novalidate>${csrfInput(csrf)}
+          ${field('email', 'Your correct email', 'email', email || u.email, 'required maxlength="254" autocomplete="email"')}
+          <button class="btn ghost full">${t('Save and send the link')}</button></form>
+      </details>
+      ${next ? `<p class="muted-sm center">${t('Already confirmed it?')} <a href="${esc(next)}">${t('Continue')}</a></p>` : ''}
+    </section>`,
+
   message: ({ heading, text }) => `
-    <section class="card solo"><h1>${esc(t(heading))}</h1><p>${esc(t(text))}</p><p><a href="/">${t('Home')}</a></p></section>`,
+    <section class="card solo message-card"><h1>${esc(t(heading))}</h1><p>${esc(t(text))}</p>
+      <p class="row"><a class="btn" href="/shop">${t('Browse the shop')}</a><a class="btn ghost" href="/">${t('Home')}</a></p></section>`,
 };
 
 // Errors arrive as English keys (or already-translated text) and are translated here.
@@ -308,4 +328,13 @@ function errorList(errors) {
   return `<div class="flash error" role="alert">${icon('error')}<ul>${errors.map((e) => `<li>${esc(t(e))}</li>`).join('')}</ul></div>`;
 }
 
-module.exports = { layout, views, esc, field, errorList, safeNext, ICONS, backButton, fileField, proofForm, proofShot, qrBox };
+// "← Newer · Page 2 of 5 · Older →" under a long list. `href(n)` gives the address of page n.
+const pager = ({ page, pages, href }) => (pages > 1 ? `<nav class="pager" aria-label="${esc(t('Pages'))}">
+  ${page > 1 ? `<a class="btn ghost small" href="${esc(href(page - 1))}">${t('← Newer')}</a>` : '<span></span>'}
+  <span class="muted-sm">${t('Page {n} of {total}', { n: page, total: pages })}</span>
+  ${page < pages ? `<a class="btn ghost small" href="${esc(href(page + 1))}">${t('Older →')}</a>` : '<span></span>'}
+</nav>` : '');
+// The page number asked for in ?page=, kept between 1 and the last page.
+const pageOf = (raw, pages) => Math.min(Math.max(1, Number.parseInt(raw, 10) || 1), Math.max(1, pages));
+
+module.exports = { pager, pageOf, layout, views, esc, field, errorList, safeNext, ICONS, backButton, fileField, proofForm, proofShot, qrBox };

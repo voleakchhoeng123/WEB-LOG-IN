@@ -319,3 +319,20 @@
   }
   setTimeout(ask, 4000);
 }());
+
+// Product page: the − / + buttons next to the quantity box (the box still works on its own without this script).
+document.querySelectorAll('[data-qty-step]').forEach(function (box) {
+  var input = box.querySelector('input');
+  box.querySelectorAll('[data-step]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var min = Number(input.min) || 1; var max = Number(input.max) || 99;
+      var v = (parseInt(input.value, 10) || min) + Number(b.getAttribute('data-step'));
+      input.value = String(Math.min(max, Math.max(min, v)));
+    });
+  });
+});
+
+// A <select data-autosubmit> sends its form as soon as a choice is made (the Shop's "Sort by").
+document.querySelectorAll('select[data-autosubmit]').forEach(function (s) {
+  s.addEventListener('change', function () { if (s.form) s.form.submit(); });
+});

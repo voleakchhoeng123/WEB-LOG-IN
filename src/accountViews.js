@@ -26,7 +26,7 @@ const money = (cents) => `${cents < 0 ? '−' : cents > 0 ? '+' : ''}${usd(Math.
 // The ledger as a table (used by the customer and by the admin looking at a customer).
 function ledgerTable(rows) {
   if (!rows.length) return `<p class="muted-sm">${t('No movements yet.')}</p>`;
-  return `<div class="table-wrap"><table>
+  return `<div class="table-wrap"><table class="ledger">
     <thead><tr><th>${t('Date')}</th><th>${t('What')}</th><th>${t('Amount')}</th><th>${t('Balance after')}</th></tr></thead>
     <tbody>${rows.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td>
       <td>${esc(t(LEDGER_KIND[r.kind] || r.kind))}${r.ref ? `<div class="muted-sm">${refText(r.ref)}</div>` : ''}</td>
@@ -109,6 +109,9 @@ const accountViews = {
     const chips = [...new Set([...(suggested && !presets.includes(suggested) ? [suggested] : []), ...presets])].sort((x, y) => x - y);
     const best = suggested || recommended;
     const chosen = Math.round(parseFloat(values.amount || '0') * 100);
+    const bankAccounts = accounts.filter((a) => a.method !== 'khqr');
+    const methodSub = (m) => (m === 'khqr' ? (khqrAuto ? `<em class="ok-text">⚡ ${t('Instant: added to your balance by itself')}</em>` : t('Scan a QR with the exact amount'))
+      : t('Bank transfer, then the shop confirms it'));
     const quick = `<div class="quick-amounts" role="group" aria-label="${esc(t('Quick amounts'))}">${chips.map((c) =>
       `<button type="button" class="chip-btn${c === chosen ? ' on' : ''}" data-amount="${(c / 100).toFixed(2)}">${usd(c).replace('.00', '')}${c === best
         ? `<small>${suggested ? t('For your cart') : t('Recommended')}</small>` : ''}</button>`).join('')}</div>`;
@@ -163,62 +166,54 @@ const accountViews = {
         ${proofForm(`/wallet/requests/${r.id}/proof`, csrf, `proof-${r.id}`, !!r.proof)}
       </li>`).join('')}</ul>
     </section>` : ''}
-    <div class="split even">
-      <section class="card" id="topup">
-        <h2>${t('Top up your balance')}</h2>
-        ${shopWaiting.length ? '' : stepper}
-        ${methods.length ? `
-          ${manualOnly ? `<p class="muted-sm">${t('1. Choose an amount and send this form. 2. The shop messages you the payment details and you send the money. 3. The shop checks the payment and adds it to your balance.')}</p>` : ''}
-          ${bonus.bp ? `<p class="promo-banner"><span class="promo-badge">+${bonus.pct}%</span> ${t('Lifetime promotion: get {pct}% extra on every top-up.', { pct: bonus.pct })}</p>` : ''}
-          ${forCart && suggested ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
-          ${errorList(errors)}
-          <form method="post" action="/wallet/topup" enctype="multipart/form-data" novalidate>
-            ${csrfInput(csrf)}${forCart ? '<input type="hidden" name="for" value="cart">' : ''}
-            ${quick}
-            ${field('amount', 'Amount in US dollars', 'text', values.amount, `required inputmode="decimal" placeholder="10.00" maxlength="9"`)}
-            <p class="muted-sm">${t('From {min} to {max} each time.', { min: usd(limits.min), max: usd(limits.max) })}</p>
-            ${bonus.bp ? `<p class="bonus-line" data-bonus-bp="${bonus.bp}" data-text="${esc(t('You pay {pay} and get {get} in your balance, including {bonus} bonus.'))}" hidden></p>` : ''}
-            ${manualOnly ? '<input type="hidden" name="method" value="manual">'
+    <section class="card topup-card" id="topup">
+      <h2>${t('Top up your balance')}</h2>
+      ${shopWaiting.length ? '' : stepper}
+      ${methods.length ? `
+        ${manualOnly ? `<p class="muted-sm">${t('1. Choose an amount and send this form. 2. The shop messages you the payment details and you send the money. 3. The shop checks the payment and adds it to your balance.')}</p>` : ''}
+        ${bonus.bp ? `<p class="promo-banner"><span class="promo-badge">+${bonus.pct}%</span> ${t('Lifetime promotion: get {pct}% extra on every top-up.', { pct: bonus.pct })}</p>` : ''}
+        ${forCart && suggested ? `<p class="callout">${t('Your cart needs {amount} more to pay with your balance. We filled it in for you.', { amount: usd(suggested) })}</p>` : ''}
+        ${errorList(errors)}
+        <form method="post" action="/wallet/topup" enctype="multipart/form-data" novalidate>
+          ${csrfInput(csrf)}${forCart ? '<input type="hidden" name="for" value="cart">' : ''}
+          ${quick}
+          ${field('amount', 'Amount in US dollars', 'text', values.amount, `required inputmode="decimal" placeholder="10.00" maxlength="9"`)}
+          <p class="muted-sm">${t('From {min} to {max} each time.', { min: usd(limits.min), max: usd(limits.max) })}</p>
+          ${bonus.bp ? `<p class="bonus-line" data-bonus-bp="${bonus.bp}" data-text="${esc(t('You pay {pay} and get {get} in your balance, including {bonus} bonus.'))}" hidden></p>` : ''}
+          ${manualOnly ? '<input type="hidden" name="method" value="manual">'
+            : methods.length === 1
+              ? `<input type="radio" name="method" value="${esc(methods[0])}" checked hidden>
+                <p class="pay-with"><span class="pay-with-name">${esc(payName(methods[0]))}</span> <span class="muted-sm">${methodSub(methods[0])}</span></p>`
               : `<fieldset class="field method-pick"><legend>${t('How will you pay?')}</legend>
-              <div class="choices">${methods.map((m, i) => `<label class="choice"><input type="radio" name="method" value="${esc(m)}"${(values.method ? values.method === m : i === 0) ? ' checked' : ''}>
-                <span class="choice-main"><span class="choice-name">${esc(payName(m))}</span>
-                <span class="choice-sub">${m === 'khqr' ? (khqrAuto ? `<em class="ok-text">⚡ ${t('Instant: added to your balance by itself')}</em>` : t('Scan a QR with the exact amount'))
-                  : t('Bank transfer, then the shop confirms it')}</span></span></label>`).join('')}</div></fieldset>`}
-            ${manualOnly
-              ? field('reference', 'Your Telegram or phone number (the shop sends you the payment details there)', 'text', values.reference, 'required maxlength="100" autocomplete="off" placeholder="@username or 012 345 678"')
-              : `<div class="manual-only">
-                <p class="callout">${t('Send the money to the account on the right first, then fill in the reference and send this form.')}</p>
-                ${field('reference', 'Payment reference (filled in for you)', 'text', values.reference, `maxlength="100" autocomplete="off" data-auto-ref data-code="${esc(refCode)}" placeholder="${esc(refCode)}"`)}
-                <p class="muted-sm">${t('Write this reference in the note of your payment, so the shop can find it. Already have a transaction ID? Type it here instead.')}</p>
-                ${fileField('proof', 'Payment screenshot (optional)')}</div>`}
-            ${manualOnly ? fileField('proof', 'Payment screenshot (optional)') : ''}
-            ${methods.includes('khqr') ? `<button class="btn full khqr-only">${t('Get my QR code')}</button>` : ''}
-            <button class="btn full${methods.includes('khqr') ? ' manual-only' : ''}">${t('Send top-up request')}</button>
-          </form>`
-          : `<p>${t('Top-up is not available right now. Please contact the shop.')}</p>`}
-      </section>
-      <section class="card">
-        <h2>${t('Where to send the money')}</h2>
-        ${accounts.length && !manualOnly ? `<ul class="mini big">${accounts.map((a) => (a.method === 'khqr'
-          ? `<li class="khqr-row"><span><strong>${esc(payName(a.method))}</strong><span class="muted-sm">${t('No account number needed: press "Get my QR code" and a QR with the exact amount appears. Scan it with any bank app.')}</span></span></li>`
-          : `<li><span><strong>${esc(payName(a.method))}</strong></span><span class="acct">${esc(a.account)}${a.qr ? `<img class="acct-qr" src="${a.qr}" alt="${esc(t('QR code of the shop\'s account'))}" loading="lazy">` : ''}</span></li>`)).join('')}</ul>
-          ${accounts.some((a) => a.method !== 'khqr') ? `<p class="muted-sm">${t('Bank transfer: write the reference from the form in the note of your payment, so we can find it.')}</p>` : ''}`
-          : `<p class="muted-sm">${t('No payment account is set up yet. Send your request and the shop will message you the payment details.')}</p>`}
-        <h2 class="mt">${t('Spend it at checkout')}</h2>
-        <p class="muted-sm">${t('Choose "Account balance" when you pay. Your order is paid straight away.')}</p>
-        <p><a class="btn ghost small" href="/shop">${t('Go shopping')}</a></p>
-      </section>
-    </div>
-    <section class="card inv-card">
+            <div class="choices">${methods.map((m, i) => `<label class="choice"><input type="radio" name="method" value="${esc(m)}"${(values.method ? values.method === m : i === 0) ? ' checked' : ''}>
+              <span class="choice-main"><span class="choice-name">${esc(payName(m))}</span>
+              <span class="choice-sub">${methodSub(m)}</span></span></label>`).join('')}</div></fieldset>`}
+          ${manualOnly
+            ? field('reference', 'Your Telegram or phone number (the shop sends you the payment details there)', 'text', values.reference, 'required maxlength="100" autocomplete="off" placeholder="@username or 012 345 678"')
+            : `<div class="manual-only">
+              ${bankAccounts.length ? `<ul class="send-to">${bankAccounts.map((a) => `<li><span class="send-to-text"><strong>${esc(payName(a.method))}</strong><span class="acct">${esc(a.account)}</span></span>${a.qr ? `<img class="acct-qr" src="${a.qr}" alt="${esc(t('QR code of the shop\'s account'))}" loading="lazy">` : ''}</li>`).join('')}</ul>` : ''}
+              <p class="callout">${t('Send the money to this account first, then fill in the reference and send this form.')}</p>
+              ${field('reference', 'Payment reference (filled in for you)', 'text', values.reference, `maxlength="100" autocomplete="off" data-auto-ref data-code="${esc(refCode)}" placeholder="${esc(refCode)}"`)}
+              <p class="muted-sm">${t('Write this reference in the note of your payment, so the shop can find it. Already have a transaction ID? Type it here instead.')}</p>
+              ${fileField('proof', 'Payment screenshot (optional)')}</div>`}
+          ${manualOnly ? fileField('proof', 'Payment screenshot (optional)') : ''}
+          ${methods.includes('khqr') ? `<button class="btn full khqr-only">${t('Get my QR code')}</button>` : ''}
+          <button class="btn full${methods.includes('khqr') ? ' manual-only' : ''}">${t('Send top-up request')}</button>
+        </form>
+        ${manualOnly ? `<p class="muted-sm">${t('No payment account is set up yet. Send your request and the shop will message you the payment details.')}</p>` : ''}
+        <p class="topup-foot muted-sm">${t('Choose "Account balance" when you pay. Your order is paid straight away.')} <a href="/shop">${t('Go shopping')} →</a></p>`
+        : `<p>${t('Top-up is not available right now. Please contact the shop.')}</p>`}
+    </section>
+    ${requests.length ? `<section class="card inv-card">
       <h2>${t('Your top-up requests')}</h2>
-      ${requests.length ? `<div class="table-wrap"><table>
+      <div class="table-wrap"><table>
         <thead><tr><th>${t('Date')}</th><th>${t('Amount')}</th><th>${t('Method')}</th><th>${t('Reference')}</th><th>${t('Status')}</th><th></th></tr></thead>
         <tbody>${requests.map((r) => `<tr><td class="nowrap">${esc(when(r.created_at))}</td><td><strong>${usd(r.amount_cents)}</strong>${bonusOf(r) > 0 ? `<div class="muted-sm">${t('+{amount} bonus', { amount: usd(bonusOf(r)) })}</div>` : ''}</td>
           <td>${esc(payName(r.method))}</td><td>${esc(r.reference)}${r.proof ? `<div class="muted-sm"><a href="/proofs/${r.proof.id}" target="_blank" rel="noopener">${t('Screenshot')}</a></div>` : ''}</td>
           <td>${badgeFor(r.status, r.method)}${r.status === 'rejected' && r.note ? `<div class="muted-sm">${esc(r.note)}</div>` : ''}</td>
           <td>${r.status === 'pending' ? `<form method="post" action="/wallet/requests/${r.id}/cancel" class="inline">${csrfInput(csrf)}<button class="link">${t('Cancel')}</button></form>` : ''}</td></tr>`).join('')}</tbody>
-      </table></div>` : `<p class="muted-sm">${t('You have not asked for a top-up yet.')}</p>`}
-    </section>
+      </table></div>
+    </section>` : ''}
     <section class="card inv-card">
       <h2>${t('Balance history')}</h2>
       ${ledgerTable(ledger)}

@@ -436,6 +436,20 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   the method, any bonus, their balance before and after approval, whether it is their first top-up and whether a
   screenshot was uploaded. Keep the Telegram chat private: these are customer details. Every top-up is told straight
   away, Bakong KHQR ones included ("waiting for the customer to scan"); a second message follows when Bakong confirms it.
+- **Email confirmation**: a new customer gets a "Confirm your email" link (works 48 hours). They can browse and log in
+  straight away; checkout and top-ups wait until the link is opened, so codes and order emails reach a real address.
+  Until then a small bar on every page reminds them; the confirm page can send the link again (once a minute) or fix a
+  mistyped address. Accounts made before this, admins, Google sign-ins and anyone who used a reset-password link count
+  as confirmed. It is on whenever Gmail is set up (GMAIL_USER), since that is what sends the link. Admin → Customers
+  marks accounts whose email is not confirmed yet.
+- **Shop sorting**: Newest, Most popular (units sold in the last 90 days), Price low → high and high → low, with the
+  number of products shown. The choice is kept when switching category.
+- **Long lists page by page**: My orders shows 20 at a time; Admin → Customers and Transactions 50 at a time, with
+  "← Newer · Page x of y · Older →".
+- **Buy now**: the product page has − / + quantity buttons and a **Buy now** button next to **Add to cart**; Buy now puts the
+  product in the cart and goes straight to checkout.
+- **Waiting KHQR orders** show the payment first: the QR card with three short steps, and no screenshot form when Bakong
+  confirms payments by itself.
 - **Sale and success messages**: every purchase is told with who bought (name, email, phone/contact), the products and
   prices, any coupon, how it was paid and what is left to do ("codes / links were sent automatically", "you need to send
   …" or "ship it to …"). Paid purchases (from the balance, or KHQR confirmed by Bakong) are headed ✅ SALE, unpaid ones
@@ -444,7 +458,8 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
 - **Fully automatic payments** come from Bakong KHQR (it needs the shop's own Bakong account ID and BAKONG_TOKEN).
   At checkout and on the top-up form KHQR is listed first, pre-selected and marked "Instant"; bank transfers are marked
   "the shop confirms it". With KHQR chosen, the top-up form only asks for an amount ("Get my QR code"); the reference and
-  screenshot fields appear only for a bank transfer. Once the 100៛ test passes, turn bank transfers off on the Payments
+  screenshot fields appear only for a bank transfer. The whole top-up is one card: the shop's bank account (and its QR)
+  shows inside it only when a bank transfer is picked, and with a single method there is no choice to make. Once the 100៛ test passes, turn bank transfers off on the Payments
   page and no payment needs the shop any more.
 - **Approve / Reject from Telegram**: top-up messages (and "screenshot uploaded" messages) carry ✅ Approve and ❌ Reject
   buttons. Each tap asks "Yes, add $X to …?" first, then works exactly like the Payments page: the customer is told,

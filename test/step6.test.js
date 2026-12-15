@@ -430,3 +430,52 @@ test('approving a top-up on the website sends "Top-up successful" with the new b
   assert.match(m, /ACLEDA \/ KHQR · Approved on the website by Boss/);
   assert.match(m, /Balance now \$3\.00/);
 });
+
+// ---------------------------------------------------------------- customer site polish
+test('"Buy now" on the product page goes straight to checkout with the product in the cart', async () => {
+  const b = await buyer(); const pid = codes();
+  const page = (await b.req(`/shop/${pid}`)).html;
+  assert.match(page, /name="buy" value="now"/); assert.match(page, /data-qty-step/);
+  const r = await b.req('/cart/add', { method: 'POST', form: { _csrf: page.match(/name="_csrf" value="([^"]+)"/)[1], product_id: String(pid), qty: '2', buy: 'now' } });
+  assert.equal(r.location, '/checkout');
+  assert.match((await b.req('/checkout')).html, /Code pack × 2/);
+});
+
+test('a waiting KHQR order shows the QR card first and no screenshot form (Bakong confirms it)', async () => {
+  const b = await buyer(); const id = await buyKhqr(b);
+  const html = (await b.req(`/orders/${id}`)).html;
+  assert.match(html, /class="pay-now in-card" data-pay-poll="\/orders\/\d+\/payment-status"/);
+  assert.ok(html.indexOf('pay-now in-card') < html.indexOf('deliver-box'), 'the payment comes before the delivery box');
+  assert.doesNotMatch(html, /Upload screenshot/);
+  assert.match(html, /Waiting for your payment/);
+});
+
+test('the shop can be sorted: newest, price both ways, most popular; anything else falls back to newest', async () => {
+  const b = await buyer();
+  const add = (name, cents) => Number(db.prepare("INSERT INTO products (name, price_cents, stock, is_digital, product_type, delivery_mode, created_at) VALUES (?, ?, 5, 1, 'link', 'count', 1)").run(name, cents).lastInsertRowid);
+  const cheap = add('Sort Cheap', 100); const mid = add('Sort Mid', 500); const dear = add('Sort Dear', 900);
+  const u = db.prepare("SELECT id FROM users WHERE email = 'buyer@gmail.com'").get();
+  const o = Number(db.prepare("INSERT INTO orders (user_id, status, payment_method, subtotal_cents, delivery_cents, total_cents, khr_rate, ship_name, ship_phone, ship_province, ship_address, created_at) VALUES (?, 'paid', 'wallet', 500, 0, 500, 4100, 'D', '0', '', '', ?)").run(u.id, Date.now()).lastInsertRowid);
+  db.prepare("INSERT INTO order_items (order_id, product_id, name, unit_price_cents, qty) VALUES (?, ?, 'Sort Mid', 500, 3)").run(o, mid);
+  const order = async (sort) => { const html = (await b.req(`/shop?q=Sort&sort=${sort}`)).html; return ['Sort Cheap', 'Sort Mid', 'Sort Dear'].sort((x, y) => html.indexOf(x) - html.indexOf(y)); };
+  assert.deepEqual(await order('price_asc'), ['Sort Cheap', 'Sort Mid', 'Sort Dear']);
+  assert.deepEqual(await order('price_desc'), ['Sort Dear', 'Sort Mid', 'Sort Cheap']);
+  assert.deepEqual(await order('new'), ['Sort Dear', 'Sort Mid', 'Sort Cheap']);
+  assert.equal((await order('popular'))[0], 'Sort Mid');
+  assert.deepEqual(await order('id;DROP'), ['Sort Dear', 'Sort Mid', 'Sort Cheap']);
+  assert.match((await b.req('/shop?sort=price_asc')).html, /<option value="price_asc" selected>/);
+  assert.ok(cheap && dear);
+});
+
+test('My orders shows 20 at a time with Newer / Older links', async () => {
+  const b = await buyer();
+  const u = db.prepare("SELECT id FROM users WHERE email = 'buyer@gmail.com'").get();
+  for (let i = 0; i < 25; i++) db.prepare("INSERT INTO orders (user_id, status, payment_method, subtotal_cents, delivery_cents, total_cents, khr_rate, ship_name, ship_phone, ship_province, ship_address, created_at) VALUES (?, 'paid', 'wallet', 100, 0, 100, 4100, 'D', '0', '', '', ?)").run(u.id, Date.now() + i);
+  const p1 = (await b.req('/orders')).html;
+  assert.equal((p1.match(/class="order-card"/g) || []).length, 20);
+  assert.match(p1, /Page 1 of 2/); assert.match(p1, /href="\/orders\?page=2">Older →/);
+  const p2 = (await b.req('/orders?page=2')).html;
+  assert.equal((p2.match(/class="order-card"/g) || []).length, 5);
+  assert.match(p2, /href="\/orders\?page=1">← Newer/);
+  assert.match((await b.req('/orders?page=99')).html, /Page 2 of 2/); // past the end: the last page
+});

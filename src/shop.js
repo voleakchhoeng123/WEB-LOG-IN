@@ -32,12 +32,24 @@ const { createPhotos, registerPhotos, imageOf } = require('./photos');
 const { createPayQr, registerPayQr } = require('./payQr');
 const { createCoupons, normCode } = require('./coupons');
 
+// How the shop can be sorted (?sort=...). Popular = most units sold in paid orders during the last 90 days.
+const MY_ORDERS_PER_PAGE = 20;
+const { pageOf } = require('./views');
+const SORTS = {
+  new: 'id DESC',
+  price_asc: 'price_cents ASC, id DESC',
+  price_desc: 'price_cents DESC, id DESC',
+  popular: `(SELECT COALESCE(SUM(oi.qty), 0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    WHERE oi.product_id = products.id AND o.status IN ('paid', 'shipped', 'delivered') AND o.created_at > unixepoch('now', '-90 days') * 1000) DESC, id DESC`,
+};
+
 function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifier, notices, backups, bakong: bakongCfg = {} }) {
   const q = {
     product: db.prepare('SELECT * FROM products WHERE id = ?'),
-    search: db.prepare(`SELECT * FROM products WHERE active = 1
+    // One statement per sort order (the ORDER BY comes from this fixed list, never from the address bar).
+    search: Object.fromEntries(Object.entries(SORTS).map(([k, order]) => [k, db.prepare(`SELECT * FROM products WHERE active = 1
       AND (name LIKE ? ESCAPE '\\' OR name_km LIKE ? ESCAPE '\\')
-      AND (? = '' OR ${TYPE_SQL} = ?) AND (? = 0 OR category_id = ?) ORDER BY id DESC`),
+      AND (? = '' OR ${TYPE_SQL} = ?) AND (? = 0 OR category_id = ?) ORDER BY ${order}`)])),
     typesPresent: db.prepare(`SELECT DISTINCT ${TYPE_SQL} AS t FROM products WHERE active = 1`),
     countAllProducts: db.prepare('SELECT COUNT(*) AS n FROM products'),
     // Categories (for browsing the shop)
@@ -98,7 +110,8 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     insertItem: db.prepare('INSERT INTO order_items (order_id, product_id, name, name_km, unit_price_cents, qty, cost_cents) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     order: db.prepare('SELECT o.*, u.email, u.name AS user_name FROM orders o JOIN users u ON u.id = o.user_id WHERE o.id = ?'),
     items: db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id'),
-    myOrders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 100'),
+    myOrders: db.prepare('SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT ? OFFSET ?'),
+    myOrderCount: db.prepare('SELECT COUNT(*) AS n FROM orders WHERE user_id = ?'),
     setStatus: db.prepare('UPDATE orders SET status = ? WHERE id = ?'),
     setRefund: db.prepare('UPDATE orders SET refund_cents = ? WHERE id = ?'),
     setPaidAt: db.prepare('UPDATE orders SET paid_at = ?, paid_by = ? WHERE id = ? AND paid_at IS NULL'), // only the first time
@@ -281,14 +294,15 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const type = PRODUCT_TYPES.includes(req.query.type) ? req.query.type : '';
     const category = toId(req.query.category) && q.categoryOne.get(toId(req.query.category)) ? toId(req.query.category) : 0;
     const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
-    const products = q.search.all(like, like, type, type, category, category);
+    const sort = Object.hasOwn(SORTS, req.query.sort) ? req.query.sort : 'new';
+    const products = q.search[sort].all(like, like, type, type, category, category);
     // Only offer filters for things the shop actually has.
     const present = new Set(q.typesPresent.all().map((r) => r.t));
     const types = PRODUCT_TYPES.filter((k) => present.has(k));
     const categories = q.categoriesShop.all();
     const mixed = q.uncategorisedActive.get().n > 0; // some products have no category
     res.send(render(req, 'Shop', sv.shop({ products, rate, csrf: csrfToken(req), q: term, type, types,
-      categories: categories.length > 1 || (categories.length === 1 && mixed) ? categories : [], category })));
+      categories: categories.length > 1 || (categories.length === 1 && mixed) ? categories : [], category, sort })));
   });
 
   app.get('/shop/:id', (req, res) => {
@@ -323,6 +337,10 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const cart = (req.session.cart ||= {});
     const have = Number(cart[p.id]) || 0;
     cart[p.id] = Math.min(have + qty, p.stock, MAX_QTY);
+    if (req.body.buy === 'now') { // "Buy now" on the product page: straight to checkout
+      if (cart[p.id] < have + qty) flash(req, 'success', t('Only {n} available — cart updated.', { n: cart[p.id] }));
+      return res.redirect('/checkout');
+    }
     flash(req, 'success', cart[p.id] < have + qty
       ? t('Only {n} available — cart updated.', { n: cart[p.id] })
       : t('Added {name} to your cart.', { name: productNames(p).main }));
@@ -491,13 +509,15 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   app.get('/orders', requireUser, notAdmin, (req, res) =>
   {
-    const orders = q.myOrders.all(req.user.id);
+    const pages = Math.ceil(q.myOrderCount.get(req.user.id).n / MY_ORDERS_PER_PAGE);
+    const page = pageOf(req.query.page, pages);
+    const orders = q.myOrders.all(req.user.id, MY_ORDERS_PER_PAGE, (page - 1) * MY_ORDERS_PER_PAGE);
     const lines = {}; const ready = {};
     for (const o of orders) {
       lines[o.id] = q.items.all(o.id);
       ready[o.id] = o.delivery_info !== '' || q.itemsOfOrder.all(o.id).length > 0; // a code or link is waiting for them
     }
-    res.send(render(req, 'My orders', sv.orders({ fresh: notices.unreadOrders(req.user.id), orders, lines, ready, suggestions: orders.length ? [] : suggest(), rate, csrf: csrfToken(req) })));
+    res.send(render(req, 'My orders', sv.orders({ fresh: notices.unreadOrders(req.user.id), orders, lines, ready, page, pages, suggestions: orders.length ? [] : suggest(), rate, csrf: csrfToken(req) })));
   });
 
   app.get('/orders/:id', requireUser, async (req, res) => {

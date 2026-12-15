@@ -928,3 +928,65 @@ form:not(:has(input[name="method"][value="khqr"]:checked)) .khqr-only { display:
 .mini.big li { flex-wrap:wrap; }
 .mini.big li > span:first-child { flex:0 0 auto; }
 .mini.big li.khqr-row > span:first-child { white-space:normal; flex:1 1 100%; min-width:0; }
+
+/* ---- Customer site polish ---- */
+/* Product cards: a shorter picture on phones, the type tag only as wide as its text, the other-language name on one line. */
+.product-body .tag, .product-body .type-tag { align-self:flex-start; }
+.product-body .km { display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
+@media (max-width:600px) {
+  .product-img { aspect-ratio:16 / 10; }
+  .product-img .ph { font-size:2.25rem; }
+  .product-body { padding:12px; gap:4px; }
+  .product-body .btn { min-height:40px; }
+}
+/* Category buttons: one row you can swipe on phones instead of three rows. */
+@media (max-width:720px) {
+  .filters { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; padding-bottom:4px;
+    margin-right:calc(-1 * var(--pad, 12px)); }
+  .filters::-webkit-scrollbar { display:none; }
+  .filters > * { flex:none; }
+}
+/* Product page: − / + around the quantity, Buy now next to Add to cart. */
+.qty-field .qty-step input { width:56px; min-height:38px; border:0; text-align:center; padding:0; font-weight:700; background:transparent; -moz-appearance:textfield; }
+.qty-field .qty-step input::-webkit-inner-spin-button, .qty-field .qty-step input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
+.buy-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+.buy-row .btn { width:100%; margin:0; }
+/* A waiting KHQR order: the QR card inside the order card. */
+.pay-now.in-card { margin:18px 0 22px; padding:18px; border-radius:var(--radius-sm); background:var(--accent-soft); }
+.pay-now.in-card { grid-template-columns:minmax(0,210px) 1fr; gap:22px; align-items:start; }
+.pay-now.in-card .pay-now-qr .khqr-card { max-width:210px; }
+@media (max-width:720px) { .pay-now.in-card { grid-template-columns:1fr; } .pay-now.in-card .pay-now-qr .khqr-card { max-width:240px; } }
+/* Shop: product count and "Sort by" above the grid. */
+.sort-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; flex-wrap:wrap; }
+.sort-pick { display:flex; align-items:center; gap:8px; font-size:.875rem; font-weight:600; color:var(--muted); margin:0; }
+.sort-pick select { width:auto; min-height:38px; padding:6px 32px 6px 12px; font-size:.875rem; }
+/* Email confirmation: a slim bar on every page until confirmed, and the confirm page. */
+.verify-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 18px; padding:10px 14px; border-radius:var(--radius-sm);
+  background:var(--accent-soft); font-size:.9rem; }
+.verify-bar span { flex:1; min-width:180px; }
+.verify-bar .btn { width:auto; margin:0; }
+.verify-card { text-align:left; }
+.verify-icon { font-size:2.25rem; line-height:1; margin-bottom:8px; }
+.verify-fix { margin-top:16px; }
+.verify-fix summary { cursor:pointer; color:var(--accent); font-weight:600; }
+.verify-fix form { margin-top:12px; }
+
+/* Wallet: one clean top-up card */
+.topup-card .pay-with{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;margin:14px 0;padding:12px 14px;border:1px solid var(--line, #e5e7eb);border-radius:12px}
+.topup-card .pay-with-name{font-weight:700}
+.topup-card .send-to{list-style:none;margin:14px 0 12px;padding:0;display:grid;gap:10px}
+.topup-card .send-to li{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.topup-card .send-to-text{flex:1}
+.topup-card .send-to-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.topup-card .send-to .acct{font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.topup-card .send-to .acct-qr{width:96px;height:96px;flex:none;border-radius:8px;background:#fff}
+.topup-card .topup-foot{margin:14px 0 0;text-align:center}
+.topup-card{margin-bottom:20px}
+.topup-card .quick-amounts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.topup-card .quick-amounts .chip-btn{width:100%}
+@media (min-width:721px){.topup-card .method-pick .choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){
+  .topup-card .quick-amounts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ledger th:nth-child(4),.ledger td:nth-child(4){display:none}
+  .ledger td.neg strong,.ledger td.pos strong{white-space:nowrap}
+}

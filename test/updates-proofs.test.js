@@ -15,7 +15,7 @@ const mails = [];
 before(async () => {
   db = openDb(':memory:');
   const built = createApp({ sessionSecret: 'x'.repeat(40), db, rateLimit: false, baseUrl: 'http://shop.test', payments: { aba: 'ABA 000 111 222' },
-    mailer: { mode: 'gmail', async send(m) { mails.push(m); } } });
+    mailer: { mode: 'gmail', async send(m) { mails.push(m); } }, verifyEmail: false });
   expireUnpaid = built.expireUnpaid;
   server = await new Promise((r) => { const sv = built.app.listen(0, '127.0.0.1', () => r(sv)); });
   base = `http://127.0.0.1:${server.address().port}`;

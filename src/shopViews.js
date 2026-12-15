@@ -1,6 +1,6 @@
 // HTML for the shop. Every value is escaped with esc() before it goes in the page.
 // Fixed text goes through t() so it can appear in English or Khmer.
-const { esc, field, errorList, ICONS, backButton, proofForm, proofShot, qrBox } = require('./views');
+const { esc, field, errorList, ICONS, backButton, proofForm, proofShot, qrBox, pager } = require('./views');
 const { t, getLang, productNames, localName } = require('./i18n');
 const { usd, khr } = require('./money');
 const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_LABEL, PRODUCT_TYPES, TYPE_LABEL, TYPE_FORM_LABEL, productTypeKey,
@@ -157,7 +157,7 @@ function deliveryBox({ o, delivered, isAdmin }) {
     ${paid && o.delivery_info ? `<div class="item-line"><span class="acct">${esc(o.delivery_info)}</span>${copyButtons(o.delivery_info)}</div>` : ''}
     ${paid && (delivered.length || o.delivery_info) ? `<p class="muted-sm">${t('How to use it: copy the code, or open the link, and follow the product page. Need help? Contact the shop.')}</p>` : ''}
     ${!paid ? `<p class="muted-sm">${isAdmin && delivered.length ? t('The customer sees these items once the order is Paid.') : t('Your code or link will appear here once your order is paid.')}</p>` : ''}
-    ${paid && !delivered.length && !o.delivery_info ? `<p class="muted-sm">${t('Paid. The shop will add your code or link here shortly.')}</p>` : ''}
+    ${paid && !delivered.length && !o.delivery_info ? `<p class="muted-sm">⏳ ${t('It will appear right here. We let you know as soon as it is added.')}</p>` : ''}
   </div>`;
 }
 
@@ -199,6 +199,27 @@ function orderNext(o, hasItems) {
 }
 
 // The KHQR code on a waiting order.
+// The customer's own waiting KHQR order: the QR on one side, what to do on the other (same look as a top-up).
+const orderPayNow = (o, qr, deadline) => {
+  const amount = qr.riel ? `${qr.riel.toLocaleString('en-US')}៛` : usd(o.total_cents);
+  return `<div class="pay-now in-card"${qr.auto ? ` data-pay-poll="/orders/${o.id}/payment-status"` : ''}>
+    <div class="pay-now-qr">${qrBox({ cents: o.total_cents, riel: qr.riel, svg: qr.svg, bare: true })}</div>
+    <div class="pay-now-info">
+      <span class="pay-now-tag">${t('Order {no}', { no: orderNo(o.id) })} · Bakong KHQR</span>
+      <h2 class="pay-now-amount">${t('Pay {amount}', { amount })}</h2>
+      ${qr.riel ? `<p class="muted-sm pay-now-usd">= ${usd(o.total_cents)}</p>` : ''}
+      <ol class="pay-steps">
+        <li>${t('Open your bank app (ABA, ACLEDA, Wing ...) and choose Scan.')}</li>
+        <li>${t('Scan this QR. The amount is filled in: just confirm.')}</li>
+        <li>${qr.auto ? (o.is_digital ? t('Your order is marked paid by itself, and your code or link appears on this page.') : t('Your order is marked paid by itself within seconds.'))
+          : t('The shop marks your order paid once they see the payment.')}</li>
+      </ol>
+      ${qr.auto ? `<p class="khqr-wait" data-pay-wait><span class="spin" aria-hidden="true"></span>${t('Waiting for your payment. This page updates by itself.')}</p>` : ''}
+      <p class="muted-sm">${t('This code works until {when}. After that, open this page again for a new one.', { when: esc(when(qr.expires)) })}</p>
+      ${deadline ? `<p class="muted-sm">${t('Please pay before {when}. After that the order is cancelled automatically.', { when: esc(when(deadline)) })}</p>` : ''}
+    </div>
+  </div>`;
+};
 const khqrBox = (o, qr, owner) => qrBox({ cents: o.total_cents, riel: qr.riel, svg: qr.svg, expires: qr.expires, auto: qr.auto, poll: owner ? `/orders/${o.id}/payment-status` : '',
   scanText: t('Open your bank app (ABA, ACLEDA, Wing ...), choose Scan, and scan this code. The amount and order number are filled in for you.') });
 // A KHQR payment that did not add up: the shop checks it by hand.
@@ -226,7 +247,7 @@ const productGrid = (products, rate, csrf) => `<div class="grid">${products.map(
 }).join('')}</div>`;
 
 const shopViews = {
-  shop: ({ products, rate, csrf, q = '', type = '', types = [], categories = [], category = 0 }) => `
+  shop: ({ products, rate, csrf, q = '', type = '', types = [], categories = [], category = 0, sort = 'new' }) => `
     <section class="shop-head">
       <h1>${t('Shop')}</h1>
       <form class="search" method="get" action="/shop" role="search">
@@ -234,11 +255,19 @@ const shopViews = {
         <button class="btn small">${t('Search')}</button>
       </form>
     </section>
+    <form class="sort-bar" method="get" action="/shop">
+      ${q ? `<input type="hidden" name="q" value="${esc(q)}">` : ''}${category ? `<input type="hidden" name="category" value="${category}">` : ''}${type ? `<input type="hidden" name="type" value="${esc(type)}">` : ''}
+      <span class="muted-sm">${products.length === 1 ? t('1 product') : t('{n} products', { n: products.length })}</span>
+      <label class="sort-pick"><span>${t('Sort by')}</span>
+        <select name="sort" data-autosubmit>${[['new', 'Newest'], ['popular', 'Most popular'], ['price_asc', 'Price: low to high'], ['price_desc', 'Price: high to low']]
+          .map(([k, label]) => `<option value="${k}"${sort === k ? ' selected' : ''}>${t(label)}</option>`).join('')}</select></label>
+      <noscript><button class="btn small ghost">${t('Sort')}</button></noscript>
+    </form>
     ${categories.length ? `<p class="filters" role="group" aria-label="${esc(t('Filter by category'))}">${[{ id: 0 }, ...categories].map((c) => {
-      const qs = new URLSearchParams({ ...(c.id ? { category: String(c.id) } : {}), ...(q ? { q } : {}) }).toString();
+      const qs = new URLSearchParams({ ...(c.id ? { category: String(c.id) } : {}), ...(q ? { q } : {}), ...(sort !== 'new' ? { sort } : {}) }).toString();
       return `<a class="chip${category === c.id ? ' on' : ''}" href="/shop${qs ? `?${qs}` : ''}"${category === c.id ? ' aria-current="true"' : ''}>${c.id ? esc(localName(c)) : t('All')}</a>`;
     }).join('')}</p>` : types.length > 1 ? `<p class="filters" role="group" aria-label="${esc(t('Filter by type'))}">${['', ...types].map((k) => {
-      const qs = new URLSearchParams({ ...(k ? { type: k } : {}), ...(q ? { q } : {}) }).toString();
+      const qs = new URLSearchParams({ ...(k ? { type: k } : {}), ...(q ? { q } : {}), ...(sort !== 'new' ? { sort } : {}) }).toString();
       return `<a class="chip${type === k ? ' on' : ''}" href="/shop${qs ? `?${qs}` : ''}"${type === k ? ' aria-current="true"' : ''}>${k ? esc(t(TYPE_LABEL[k])) : t('All')}</a>`;
     }).join('')}</p>` : ''}
     ${products.length ? productGrid(products, rate, csrf)
@@ -257,7 +286,7 @@ const shopViews = {
     <section class="home-hero">
       <div class="home-hero-text">
         <h2 class="home-title">${t('Digital products, delivered fast.')}</h2>
-        <p>${t('Game top-ups, gift cards, subscriptions and software. Pay with ABA, Wing or ACLEDA and get your code or link right after payment.')}</p>
+        <p>${t('Game top-ups, gift cards, subscriptions and software. Scan KHQR with any bank app or pay from your balance, and get your code or link right after payment.')}</p>
         <form class="search hero-search" method="get" action="/shop" role="search">
           <input type="search" name="q" placeholder="${esc(t('Search products'))}" aria-label="${esc(t('Search products'))}" maxlength="80">
           <button class="btn">${t('Search')}</button>
@@ -299,8 +328,15 @@ const shopViews = {
         <form method="post" action="/cart/add">
           ${csrfInput(csrf)}<input type="hidden" name="product_id" value="${p.id}">
           <div class="field qty-field"><label for="qty">${t('Quantity')}</label>
-            <input id="qty" name="qty" type="number" min="1" max="${Math.min(p.stock, MAX_QTY)}" value="1" inputmode="numeric"></div>
-          <button class="btn full">${t('Add to cart')}</button>
+            <div class="qty-step" data-qty-step>
+              <button type="button" data-step="-1" aria-label="${esc(t('One less'))}">−</button>
+              <input id="qty" name="qty" type="number" min="1" max="${Math.min(p.stock, MAX_QTY)}" value="1" inputmode="numeric">
+              <button type="button" data-step="1" aria-label="${esc(t('One more'))}">+</button>
+            </div></div>
+          <div class="buy-row">
+            <button class="btn" name="buy" value="now">${t('Buy now')}</button>
+            <button class="btn ghost">${t('Add to cart')}</button>
+          </div>
         </form>` : ''}
       </div>
     </section>`;
@@ -451,7 +487,7 @@ const shopViews = {
     </div>`;
   },
 
-  orders: ({ orders, lines = {}, ready = {}, fresh = new Set(), suggestions = [], rate = 4100, csrf = '' }) => (!orders.length
+  orders: ({ orders, lines = {}, ready = {}, fresh = new Set(), suggestions = [], rate = 4100, csrf = '', page = 1, pages = 1 }) => (!orders.length
     ? emptyState({ icon: ICONS.orders, title: t('You have no orders yet.'), text: t('When you place an order you can follow it here, and your codes and links will appear here once it is paid.'),
       actions: `<a class="btn" href="/shop">${t('Start shopping')}</a>`,
       suggestions: suggestions.length ? `<div class="section-head home-head"><h2>${t('Popular right now')}</h2></div>${productGrid(suggestions, rate, csrf)}` : '' })
@@ -462,7 +498,8 @@ const shopViews = {
         <p class="order-items">${(lines[o.id] || []).map((l) => `${esc(productNames(l).main)} × ${l.qty}`).join(', ')}</p>
         <p class="muted-sm">${esc(when(o.created_at))} · <strong>${usd(o.total_cents)}</strong></p>
         <p class="order-next ${o.status}">${orderNext(o, !!ready[o.id])}</p>
-      </a></li>`).join('')}</ul>`),
+      </a></li>`).join('')}</ul>
+    ${pager({ page, pages, href: (n) => `/orders?page=${n}` })}`),
 
   order: ({ o, items, delivered = [], csrf, payInfo, isAdmin, owner, canCancel, deadline = null, proof = null, qr = null }) => `
     ${backButton(isAdmin && !owner ? '/admin/orders' : '/orders', isAdmin && !owner ? t('← All orders') : t('← My orders'))}
@@ -472,6 +509,24 @@ const shopViews = {
         <p class="muted-sm">${t('Placed {when}', { when: esc(when(o.created_at)) })}</p>
         ${o.status === 'cancelled' ? '' : orderSteps(o, delivered.length > 0 || !!o.delivery_info)}
         <p class="order-next ${o.status}">${orderNext(o, delivered.length > 0 || !!o.delivery_info)}</p>
+        ${(() => {
+          // Waiting to be paid: the payment comes first. A customer's own KHQR order gets the big QR card and no screenshot form
+          // (Bakong confirms it); everything else keeps the payment box with the details and the screenshot upload.
+          const payNow = o.status === 'pending' && owner && qr && !o.khqr_problem && o.payment_method === 'khqr';
+          const payBox = o.status === 'cancelled' ? '' : o.status === 'pending' ? (payNow ? orderPayNow(o, qr, deadline) : `
+        <div class="pay-box">
+          <h2>${t('Payment: {method}', { method: esc(payText(o.payment_method)) })}</h2>
+          ${payInfo}
+          ${khqrProblem(o, isAdmin)}
+          ${qr && !o.khqr_problem ? khqrBox(o, qr, owner) : ''}
+          ${deadline ? `<p class="muted-sm">${isAdmin && !owner
+            ? t('Cancels automatically after {when} unless you mark it paid.', { when: esc(when(deadline)) })
+            : t('Please pay before {when}. After that the order is cancelled automatically.', { when: esc(when(deadline)) })}</p>` : ''}
+          ${['cod', 'wallet'].includes(o.payment_method) || (o.payment_method === 'khqr' && qr && qr.auto && !o.khqr_problem) ? '' : `${proofShot(proof, owner)}${owner ? `
+          ${proof ? '' : `<p>${t('Sent the money? Upload a screenshot of your payment so the shop can check it quickly.')}</p>`}
+          ${proofForm(`/orders/${o.id}/proof`, csrf, 'proof', !!proof)}` : ''}`}
+        </div>`) : `<p class="paid-note">${t('Payment received: {method}.', { method: esc(payText(o.payment_method)) })}</p>${proofShot(proof, owner)}`;
+          return `${o.status === 'pending' ? payBox : ''}
         ${deliveryBox({ o, delivered, isAdmin })}
         <ul class="mini big">${items.map((i) => `<li><span>${esc(productNames(i).main)} × ${i.qty}</span><span>${usd(i.unit_price_cents * i.qty)}</span></li>`).join('')}</ul>
         ${summaryRows([
@@ -482,19 +537,8 @@ const shopViews = {
         ])}
         <p class="khr-line">≈ ${khr(o.total_cents, o.khr_rate)}</p>
         ${o.refund_cents ? `<p class="callout ok-text">↩️ ${esc(t('{amount} was given back to the balance.', { amount: usd(o.refund_cents) }))}</p>` : ''}
-        ${o.status === 'cancelled' ? '' : o.status === 'pending' ? `
-        <div class="pay-box">
-          <h2>${t('Payment: {method}', { method: esc(payText(o.payment_method)) })}</h2>
-          ${payInfo}
-          ${khqrProblem(o, isAdmin)}
-          ${qr && !o.khqr_problem ? khqrBox(o, qr, owner) : ''}
-          ${deadline ? `<p class="muted-sm">${isAdmin && !owner
-            ? t('Cancels automatically after {when} unless you mark it paid.', { when: esc(when(deadline)) })
-            : t('Please pay before {when}. After that the order is cancelled automatically.', { when: esc(when(deadline)) })}</p>` : ''}
-          ${['cod', 'wallet'].includes(o.payment_method) ? '' : `${proofShot(proof, owner)}${owner ? `
-          ${proof ? '' : `<p>${t('Sent the money? Upload a screenshot of your payment so the shop can check it quickly.')}</p>`}
-          ${proofForm(`/orders/${o.id}/proof`, csrf, 'proof', !!proof)}` : ''}`}
-        </div>` : `<p class="paid-note">${t('Payment received: {method}.', { method: esc(payText(o.payment_method)) })}</p>${proofShot(proof, owner)}`}
+        ${o.status === 'pending' ? '' : payBox}`;
+        })()}
         ${canCancel ? `<form method="post" action="/orders/${o.id}/cancel" class="mt">${csrfInput(csrf)}
           <button class="btn ghost small">${t('Cancel order')}</button></form>` : ''}
       </section>
