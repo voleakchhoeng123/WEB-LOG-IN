@@ -82,6 +82,7 @@ function createApp(config = {}) {
     contentSecurityPolicy: { directives: {
       upgradeInsecureRequests: https ? [] : null,
       imgSrc: ["'self'", 'data:', 'https:'], // product photos are linked by https address
+      formAction: ["'self'", 'https://t.me'], // "Link Telegram" sends the customer on to the shop's bot
     } },
   }));
   // For uptime monitors and host health checks. Placed before sessions so pings create no cookies.

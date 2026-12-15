@@ -227,6 +227,42 @@ const khqrProblem = (o, isAdmin) => (o.khqr_problem ? `<p class="callout warn">$
   ? `⚠️ ${esc(t('This KHQR payment needs checking: {why} It was not marked paid.', { why: o.khqr_problem }))}`
   : esc(t('We received a payment for this order that needs a quick check by the shop. We will update you soon.'))}</p>` : '');
 
+// Stars: "★★★★☆ 4.2 (12)". Only drawn when there is at least one review.
+const starRow = (avg) => { const full = Math.round(avg); return `<span class="stars" aria-hidden="true">${'★'.repeat(full)}<span class="stars-off">${'★'.repeat(5 - full)}</span></span>`; };
+const ratingLine = (r, cls = 'rating-line') => (r && r.count ? `<p class="${cls}" aria-label="${esc(t('Rated {avg} out of 5 by {n} customers', { avg: r.avg.toFixed(1), n: r.count }))}">${starRow(r.avg)} <strong>${r.avg.toFixed(1)}</strong> <span class="muted-sm">(${r.count})</span></p>` : '');
+
+// The reviews under a product: the summary, the customer's own form (only after buying it) and the latest reviews.
+const reviewsSection = (p, { summary, list, mine, canReview }, csrf) => {
+  if (!summary.count && !canReview) return '';
+  const picked = mine ? mine.rating : 0;
+  const form = canReview ? `
+    <form method="post" action="/shop/${p.id}/review" class="review-form">
+      ${csrfInput(csrf)}
+      <fieldset class="star-pick"><legend>${mine ? t('Your review') : t('You bought this. How was it?')}</legend>
+        <div class="star-input">${[5, 4, 3, 2, 1].map((n) => `<input type="radio" id="star${n}" name="rating" value="${n}"${picked === n ? ' checked' : ''} required><label for="star${n}" title="${n}">★</label>`).join('')}</div>
+      </fieldset>
+      <div class="field"><label for="review-body">${t('Comment (optional)')}</label>
+        <textarea id="review-body" name="body" rows="3" maxlength="500" placeholder="${esc(t('Fast delivery, code worked straight away…'))}">${esc(mine?.body || '')}</textarea></div>
+      <div class="review-actions"><button class="btn small">${mine ? t('Update review') : t('Post review')}</button>
+        ${mine ? `<button class="btn ghost small" name="delete" value="1" formnovalidate>${t('Remove')}</button>` : ''}</div>
+      ${mine?.hidden_at ? `<p class="muted-sm">${t('The shop has hidden this review.')}</p>` : ''}
+    </form>` : '';
+  return `
+    <section class="card reviews" id="reviews">
+      <div class="reviews-head"><h2>${t('Reviews')}</h2>${summary.count ? ratingLine(summary, 'rating-line big') : ''}</div>
+      ${form}
+      ${list.length ? `<ul class="review-list">${list.map((r) => `<li>
+        <div class="review-top">${starRow(r.rating)}<strong>${esc(firstName(r.name))}</strong><span class="muted-sm">${esc(when(r.updated_at))}</span></div>
+        ${r.body ? `<p>${esc(r.body).replace(/\n/g, '<br>')}</p>` : ''}</li>`).join('')}</ul>`
+        : `<p class="muted-sm">${t('No reviews yet. Be the first!')}</p>`}
+    </section>`;
+};
+// "Buy again": the items of a past order go back in the cart.
+const buyAgain = (id, csrf, size = '') => `<form method="post" action="/orders/${id}/reorder" class="buy-again">${csrfInput(csrf)}
+  <button class="btn ghost ${size}">↻ ${t('Buy again')}</button></form>`;
+// Only the first name and an initial are shown in public ("Sok D.").
+const firstName = (name) => { const parts = String(name || '').trim().split(/\s+/).filter(Boolean); return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : (parts[0] || t('Customer')); };
+
 // The product cards, used by the Shop and the Home page.
 const productGrid = (products, rate, csrf) => `<div class="grid">${products.map((p) => {
   const n = nameBlock(p);
@@ -237,11 +273,12 @@ const productGrid = (products, rate, csrf) => `<div class="grid">${products.map(
       ${n.main}
       ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
       ${digitalTag(p)}
+      ${ratingLine(p._rating)}
       <p class="price-line">${price(p.price_cents, rate)}</p>
       ${stockNote(p)}
       ${p.stock > 0 ? `<form method="post" action="/cart/add">${csrfInput(csrf)}
         <input type="hidden" name="product_id" value="${p.id}"><input type="hidden" name="qty" value="1">
-        <button class="btn small full-w">${t('Add to cart')}</button></form>` : ''}
+        <button class="btn small full-w">${t('Add to cart')}</button></form>` : `<a class="btn ghost small full-w" href="/shop/${p.id}#notify">🔔 ${t('Notify me')}</a>`}
     </div>
   </article>`;
 }).join('')}</div>`;
@@ -311,7 +348,7 @@ const shopViews = {
     </ol>
     ${accepted.length ? `<p class="accepted"><strong>${t('We accept')}</strong> ${accepted.map((m) => `<span class="tag">${esc(payText(m))}</span>`).join(' ')}</p>` : ''}`,
 
-  product: ({ p, rate, csrf, category = null }) => {
+  product: ({ p, rate, csrf, category = null, reviews = { summary: { count: 0, avg: 0 }, list: [], mine: null, canReview: false }, watching = false, signedIn = false }) => {
     const n = productNames(p);
     return `
     ${backButton('/shop', t('← All products'), category ? [{ href: `/shop?category=${category.id}`, label: localName(category) }] : [])}
@@ -320,6 +357,7 @@ const shopViews = {
       <div class="card">
         <h1>${esc(n.main)}</h1>
         ${n.other ? `<p class="km" lang="${n.otherLang}">${esc(n.other)}</p>` : ''}
+        ${reviews.summary.count ? `<a class="rating-link" href="#reviews">${ratingLine(reviews.summary)}</a>` : ''}
         ${digitalTag(p)}${p.is_digital ? `<p class="muted-sm">${t('Digital product: nothing is shipped. Your code or link is sent to you after payment.')}</p>` : ''}
         <p class="price-line big">${price(p.price_cents, rate)}</p>
         ${p.description ? `<p>${esc(p.description).replace(/\n/g, '<br>')}</p>` : ''}
@@ -337,9 +375,17 @@ const shopViews = {
             <button class="btn" name="buy" value="now">${t('Buy now')}</button>
             <button class="btn ghost">${t('Add to cart')}</button>
           </div>
-        </form>` : ''}
+        </form>` : `
+        <div class="notify-box" id="notify">
+          ${watching ? `<p>🔔 ${t('We will tell you as soon as it is back in stock.')}</p>
+          <form method="post" action="/shop/${p.id}/watch">${csrfInput(csrf)}<input type="hidden" name="off" value="1"><button class="btn ghost small">${t('Stop telling me')}</button></form>`
+          : `<p class="muted-sm">${t('Sold out for now. We can tell you when it is back (in your account, by email and on Telegram if linked).')}</p>
+          ${signedIn ? `<form method="post" action="/shop/${p.id}/watch">${csrfInput(csrf)}<button class="btn full">🔔 ${t('Tell me when it is back')}</button></form>`
+            : `<a class="btn full" href="/login">🔔 ${t('Log in to get told when it is back')}</a>`}`}
+        </div>`}
       </div>
-    </section>`;
+    </section>
+    ${reviewsSection(p, reviews, csrf)}`;
   },
 
   cart: ({ lines, subtotal, rate, csrf, suggestions = [] }) => (!lines.length
@@ -386,7 +432,7 @@ const shopViews = {
       </aside>
     </div>`),
 
-  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, khqrAuto = false, fees, digital = false, needsAccountId = false, wallet = null, coupon = { code: '', discount: 0 } }) => `
+  checkout: ({ lines, subtotal, rate, csrf, values = {}, errors = [], methods, khqrAuto = false, fees, digital = false, needsAccountId = false, savedIds = [], wallet = null, coupon = { code: '', discount: 0 } }) => `
     ${backButton('/cart', t('← Cart'))}
     <h1>${t('Checkout')}</h1>
     <div class="split">
@@ -401,7 +447,9 @@ const shopViews = {
             ? field('contact', 'Telegram username or email (we send your order here)', 'text', values.contact, 'required maxlength="100" placeholder="@username or you@gmail.com" autocomplete="off"')
             : `${provinceSelect(values.province)}
           ${textarea('address', 'Address (house, street, commune, district)', values.address, 'required maxlength="300" autocomplete="street-address"')}`}
-          ${needsAccountId ? field('account_id', 'Game / player ID (and server, if the game has one)', 'text', values.account_id, 'required maxlength="100" autocomplete="off"') : ''}
+          ${needsAccountId ? `${field('account_id', 'Game / player ID (and server, if the game has one)', 'text', values.account_id, `required maxlength="100" autocomplete="off"${savedIds.length ? ' list="saved-ids"' : ''}`)}
+          ${savedIds.length ? `<datalist id="saved-ids">${savedIds.map((id) => `<option value="${esc(id)}">`).join('')}</datalist>
+          <p class="muted-sm saved-ids">${t('Your saved IDs:')} ${savedIds.map((id) => `<button type="button" class="chip-btn small" data-fill="account_id" data-value="${esc(id)}">${esc(id)}</button>`).join(' ')}</p>` : ''}` : ''}
           ${textarea('note', 'Note for the seller (optional)', values.note, 'maxlength="300"')}
           <h2 class="mt">${t('Payment')}</h2>
           <div class="choices" role="radiogroup" aria-label="${esc(t('Payment method'))}">
@@ -498,7 +546,7 @@ const shopViews = {
         <p class="order-items">${(lines[o.id] || []).map((l) => `${esc(productNames(l).main)} × ${l.qty}`).join(', ')}</p>
         <p class="muted-sm">${esc(when(o.created_at))} · <strong>${usd(o.total_cents)}</strong></p>
         <p class="order-next ${o.status}">${orderNext(o, !!ready[o.id])}</p>
-      </a></li>`).join('')}</ul>
+      </a>${o.status === 'pending' ? '' : buyAgain(o.id, csrf, 'small')}</li>`).join('')}</ul>
     ${pager({ page, pages, href: (n) => `/orders?page=${n}` })}`),
 
   order: ({ o, items, delivered = [], csrf, payInfo, isAdmin, owner, canCancel, deadline = null, proof = null, qr = null }) => `
@@ -539,6 +587,7 @@ const shopViews = {
         ${o.refund_cents ? `<p class="callout ok-text">↩️ ${esc(t('{amount} was given back to the balance.', { amount: usd(o.refund_cents) }))}</p>` : ''}
         ${o.status === 'pending' ? '' : payBox}`;
         })()}
+        ${owner && o.status !== 'pending' ? buyAgain(o.id, csrf) : ''}
         ${canCancel ? `<form method="post" action="/orders/${o.id}/cancel" class="mt">${csrfInput(csrf)}
           <button class="btn ghost small">${t('Cancel order')}</button></form>` : ''}
       </section>

@@ -990,3 +990,44 @@ form:not(:has(input[name="method"][value="khqr"]:checked)) .khqr-only { display:
   .ledger th:nth-child(4),.ledger td:nth-child(4){display:none}
   .ledger td.neg strong,.ledger td.pos strong{white-space:nowrap}
 }
+
+/* Reviews and star ratings */
+.stars{color:#f5a524;letter-spacing:1px;white-space:nowrap}
+.stars-off{color:var(--line)}
+.rating-line{display:flex;align-items:center;gap:6px;margin:4px 0;font-size:.9rem}
+.rating-line.big{font-size:1.05rem;margin:0}
+.rating-link{text-decoration:none;color:inherit}
+.reviews{margin-top:20px}
+.reviews-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+.review-form{margin:12px 0 18px;padding:16px;border:1px solid var(--line);border-radius:14px}
+.star-pick{border:0;padding:0;margin:0 0 8px}
+.star-pick legend{font-weight:600;margin-bottom:6px}
+.star-input{display:inline-flex;flex-direction:row-reverse;gap:4px}
+.star-input input{position:absolute;opacity:0;width:1px;height:1px}
+.star-input label{font-size:2rem;line-height:1;color:var(--line);cursor:pointer;transition:color .15s}
+.star-input input:checked ~ label,.star-input label:hover,.star-input label:hover ~ label{color:#f5a524}
+.star-input input:focus-visible + label{outline:2px solid currentColor;outline-offset:2px;border-radius:4px}
+.review-actions{display:flex;gap:8px;flex-wrap:wrap}
+.review-list{list-style:none;margin:8px 0 0;padding:0}
+.review-list li{padding:14px 0;border-top:1px solid var(--line)}
+.review-list li:first-child{border-top:0}
+.review-list p{margin:6px 0 0}
+.review-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+tr.row-off td{opacity:.55}
+
+/* Back in stock */
+.notify-box{margin-top:16px;padding:14px;border:1px dashed var(--line);border-radius:14px}
+.notify-box p{margin:0 0 10px}
+
+/* Buy again and saved player IDs */
+.buy-again{margin-top:10px}
+.order-list .buy-again{margin:-4px 0 0;display:flex;justify-content:flex-end}
+.saved-ids{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.chip-btn.small{padding:4px 10px;font-size:.85rem;min-height:0}
+
+/* Telegram updates card */
+.tg-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.tg-card h2{margin:0 0 2px;font-size:1.05rem}
+.tg-card p{margin:0}
+.tg-ico{font-size:1.6rem}
+.tg-text{flex:1;min-width:200px}

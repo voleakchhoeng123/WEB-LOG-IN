@@ -518,6 +518,26 @@ merchant credentials).
   required reason the customer can see. Every approval, rejection and change is in the Activity Logs, and every
   movement of money is written to a ledger that cannot be edited. The balance can never go below $0.
 
+### Buy again, saved IDs, reviews, back-in-stock and Telegram updates
+
+- **Buy again:** every past order (on *My orders* and on the order page) has a **↻ Buy again** button. It puts the
+  same items back in the cart, up to what is in stock, and says which ones are not available any more.
+- **Saved player IDs:** at checkout the game / player ID is filled in with the last one used, and the earlier
+  ones (up to 5) are offered as one-tap buttons. They come from the customer's own past orders; nothing new is stored.
+- **Reviews:** a customer who has a paid order for a product can give it 1–5 stars and a short comment (500
+  characters), and change or remove it later. Stars show on the product cards and the product page. Only the first
+  name and an initial are shown ("Sok D."). *More → Reviews* (needs the Products permission) lists every review with
+  **Hide / Show**; hiding is written in the Activity Logs.
+- **Tell me when it's back:** a sold-out product shows **🔔 Notify me**. When stock comes back (from any stock
+  change, checked right after it and once a minute), each waiting customer gets one update in their account, an email
+  and, if linked, a Telegram message. Then they are taken off the list.
+- **Telegram updates for customers:** when the shop's Telegram bot is set up, the account page has **Link
+  Telegram**. It opens the bot with a one-time link (valid 30 minutes); after pressing *Start*, every update the
+  customer gets (payment received, code ready, shipped, top-up added, back in stock …) is also sent to their
+  Telegram, in their language, with a link. Codes and links themselves are never sent there. **Turn off** on the
+  account page or `/stop` in the bot unlinks it; if the customer blocks the bot it unlinks by itself.
+  The shop's own alerts still go only to `TELEGRAM_CHAT_ID`.
+
 
 ## Look and feel
 

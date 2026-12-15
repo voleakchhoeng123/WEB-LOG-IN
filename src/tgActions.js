@@ -11,7 +11,7 @@
 
 const { usd } = require('./money');
 
-function createTgActions({ db, notifier, wallet, notices, activity, tx, log = () => {} }) {
+function createTgActions({ db, notifier, wallet, notices, activity, tx, onMessage = null, log = () => {} }) {
   let offset = 0;
   let running = false;
   let stopped = false;
@@ -89,7 +89,7 @@ function createTgActions({ db, notifier, wallet, notices, activity, tx, log = ()
   // One round: wait for taps (up to 25 s), handle them, and tell Telegram they are done (the next offset).
   async function poll() {
     if (Date.now() < quietUntil) return;
-    const r = await notifier.api('getUpdates', { offset, timeout: 25, allowed_updates: ['callback_query'] }, 35000);
+    const r = await notifier.api('getUpdates', { offset, timeout: 25, allowed_updates: ['callback_query', 'message'] }, 35000);
     if (!r.ok) {
       if (r.status === 409) { log('Telegram buttons: another copy of the shop (or a webhook) is reading this bot. Trying again in 5 minutes.'); quietUntil = Date.now() + 5 * 60 * 1000; }
       else quietUntil = Date.now() + 15000;
@@ -97,6 +97,10 @@ function createTgActions({ db, notifier, wallet, notices, activity, tx, log = ()
     }
     for (const u of r.result || []) {
       offset = Math.max(offset, u.update_id + 1);
+      if (u.message && onMessage) {
+        try { await onMessage(u.message); } catch (err) { log(`Telegram message failed: ${err.message}`); }
+        continue;
+      }
       if (!u.callback_query) continue;
       try { await handle(u.callback_query); } catch (err) { log(`Telegram button failed: ${err.message}`); }
     }

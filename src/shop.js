@@ -9,6 +9,8 @@ const { createActivity } = require('./activity');
 const { createSettings } = require('./settings');
 const { createWallet } = require('./wallet');
 const { createTgActions } = require('./tgActions');
+const { createExtras } = require('./extras');
+const { registerExtras } = require('./extrasRoutes');
 const { gate, can, firstAllowedPath } = require('./staff');
 const { registerStaff } = require('./staffRoutes');
 const { registerAccount } = require('./account');
@@ -178,7 +180,13 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   app.locals.expireUnpaid = expireUnpaid; // also run once a minute by server.js
   // Approve / Reject buttons under Telegram top-up messages (started by server.js).
-  app.locals.tgActions = createTgActions({ db, notifier, wallet, notices, activity, tx, log: (m) => console.error(m) });
+  // Buy again, saved player IDs, reviews, back-in-stock alerts and the customer's own Telegram updates (extras.js).
+  const extras = createExtras({ db, notices, notifier });
+  if (notifier.configured) notices.setTelegram(extras.send);
+  app.locals.tgActions = createTgActions({ db, notifier, wallet, notices, activity, tx, onMessage: extras.onMessage, log: (m) => console.error(m) });
+  // Customers waiting for a sold-out product hear about it right after the change that put it back (and once a minute).
+  app.use((req, res, next) => { if (req.method === 'POST') res.on('finish', () => { extras.scanStock(); }); next(); });
+  setInterval(() => extras.scanStock(), 60 * 1000).unref();
   app.use((req, res, next) => { if (/^\/((shop|cart|checkout|orders|admin)(\/|$)|$)/.test(req.path)) expireUnpaid(); next(); });
   // After every change that can move stock (a sale, a stock edit, a cancellation) check whether anything just ran low,
   // and tell the shop's Telegram once. Runs after the answer has gone out, so it can never slow a page down.
@@ -272,6 +280,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     return Number.isInteger(n) && n >= min && n <= MAX_QTY ? n : null;
   };
 
+  // Adds the star rating to product cards (p._rating = { avg, count }).
+  const rated = (list) => { const r = extras.summaries([...new Set(list.map((p) => p.id))]); for (const p of list) p._rating = r[p.id] || null; return list; };
+
   // ---------- Home (the storefront) ----------
   // Admins keep their small account card; everyone else sees the shop window.
   app.get('/', (req, res) => {
@@ -282,6 +293,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const best = total > 4 ? db.prepare(`SELECT p.* FROM products p JOIN order_items oi ON oi.product_id = p.id JOIN orders o ON o.id = oi.order_id
       WHERE p.active = 1 AND p.stock > 0 AND o.status IN ${SALES} AND o.created_at >= ? GROUP BY p.id
       ORDER BY SUM(oi.qty) DESC, p.id DESC LIMIT 4`).all(Date.now() - 90 * 86400000) : [];
+    rated([...fresh, ...best]);
     const present = new Set(q.typesPresent.all().map((r) => r.t));
     res.send(render(req, 'Home', sv.home({
       user: req.user, fresh, best, categories: q.categoriesShop.all(), types: PRODUCT_TYPES.filter((k) => present.has(k)),
@@ -295,7 +307,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const category = toId(req.query.category) && q.categoryOne.get(toId(req.query.category)) ? toId(req.query.category) : 0;
     const like = `%${term.replace(/[\\%_]/g, '\\$&')}%`;
     const sort = Object.hasOwn(SORTS, req.query.sort) ? req.query.sort : 'new';
-    const products = q.search[sort].all(like, like, type, type, category, category);
+    const products = rated(q.search[sort].all(like, like, type, type, category, category));
     // Only offer filters for things the shop actually has.
     const present = new Set(q.typesPresent.all().map((r) => r.t));
     const types = PRODUCT_TYPES.filter((k) => present.has(k));
@@ -308,7 +320,10 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   app.get('/shop/:id', (req, res) => {
     const p = toId(req.params.id) && q.product.get(toId(req.params.id));
     if (!p || !p.active) return notFound(req, res);
-    res.send(render(req, productNames(p).main, sv.product({ p, rate, csrf: csrfToken(req), category: p.category_id ? q.categoryOne.get(p.category_id) : null })));
+    const me = req.user && !req.user.is_admin ? req.user.id : null;
+    const reviews = { summary: extras.summary(p.id), list: extras.reviewsOf(p.id), mine: me ? extras.myReview(me, p.id) : null, canReview: me ? extras.bought(me, p.id) : false };
+    res.send(render(req, productNames(p).main, sv.product({ p, rate, csrf: csrfToken(req), category: p.category_id ? q.categoryOne.get(p.category_id) : null,
+      reviews, watching: me ? extras.watching(me, p.id) : false, signedIn: !!req.user })));
   });
 
   // ---------- Cart ----------
@@ -380,7 +395,9 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     res.send(render(req, 'Checkout', sv.checkout({
       lines, subtotal: sumLines(lines), rate, csrf: csrfToken(req), methods: methodsFor(digital), khqrAuto: khqrPay.auto, fees: feesInfo,
       digital, needsAccountId: needsAccountId(lines), wallet: walletInfo(req, sumLines(lines), digital), coupon: { code: '', discount: 0 },
-      values: { name: req.user.name, phone: req.user.phone || '', contact: req.user.contact || '', province: req.user.province || '', address: req.user.address || '' } })));
+      savedIds: extras.savedIds(req.user.id),
+      values: { name: req.user.name, phone: req.user.phone || '', contact: req.user.contact || '', province: req.user.province || '', address: req.user.address || '',
+        account_id: extras.savedIds(req.user.id, 1)[0] || '' } })));
   });
 
   app.post('/checkout', limiter(30), requireUser, notAdmin, (req, res) => {
@@ -398,7 +415,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const coupon = couponFor(req, v.coupon, subtotal);
     const formPage = (errors = [], status = 200) => res.status(status).send(render(req, 'Checkout', sv.checkout({
       lines, subtotal, rate, csrf: csrfToken(req), methods: allowed.filter((m) => m !== 'wallet'), khqrAuto: khqrPay.auto, fees: feesInfo, digital,
-      needsAccountId: needsAccountId(lines), wallet: walletInfo(req, subtotal - coupon.discount, digital), values: v, coupon, errors })));
+      needsAccountId: needsAccountId(lines), savedIds: extras.savedIds(req.user.id), wallet: walletInfo(req, subtotal - coupon.discount, digital), values: v, coupon, errors })));
     // '' = Place order, 'confirm' = Confirm and pay, 'edit' = back to the form, 'apply' = check the coupon code
     const step = text(req.body.step);
     if (step === 'edit') return formPage(); // from the review page: show the form again with what was typed (nothing is checked or paid)
@@ -1095,6 +1112,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
 
   // The rest of the admin menu: Inventory, Customers, Payments, Transactions, Delivery, Activity and More.
   registerStaff(app, { db, render, csrfToken, flash, requireAdmin, tx, toId, text, notFound, activity, limiter });
+  registerExtras(app, { db, extras, render, csrfToken, flash, limiter, requireUser, requireAdmin, notAdmin, notFound, toId, text, notifier, activity });
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, payQr });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
   registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay, payQr });

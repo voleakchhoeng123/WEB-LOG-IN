@@ -277,6 +277,35 @@ function openDb(file) {
       detail     TEXT NOT NULL DEFAULT '{}',
       created_at INTEGER NOT NULL
     );
+
+    -- Stars and a short comment from a customer who bought the product. One per customer per product (they can edit it).
+    CREATE TABLE IF NOT EXISTS reviews (
+      id          INTEGER PRIMARY KEY AUTOINCREMENT,
+      product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      user_id     INTEGER NOT NULL REFERENCES users(id),
+      rating      INTEGER NOT NULL CHECK (rating BETWEEN 1 AND 5),
+      body        TEXT NOT NULL DEFAULT '',
+      hidden_at   INTEGER,                      -- hidden by the shop: not shown and not counted
+      created_at  INTEGER NOT NULL,
+      updated_at  INTEGER NOT NULL,
+      UNIQUE (product_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS reviews_product ON reviews(product_id, hidden_at, updated_at);
+
+    -- "Tell me when it's back": customers waiting for a sold-out product. Removed once they are told.
+    CREATE TABLE IF NOT EXISTS stock_watch (
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      product_id  INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      created_at  INTEGER NOT NULL,
+      PRIMARY KEY (user_id, product_id)
+    );
+
+    -- A one-time link from the account page to the shop's Telegram bot, to link the customer's Telegram.
+    CREATE TABLE IF NOT EXISTS tg_links (
+      token_hash  TEXT PRIMARY KEY,             -- sha256 of the token in the t.me link
+      user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at  INTEGER NOT NULL
+    );
   `);
   // Columns of tables created in the block above.
   for (const [table, col, ddl] of [
@@ -314,6 +343,8 @@ function openDb(file) {
     ['users', 'totp_on_at', 'INTEGER'],                               // when two-step login was turned on (NULL = off)
     ['users', 'totp_last_step', 'INTEGER NOT NULL DEFAULT 0'],        // the last code used, so a code cannot be used twice
     ['users', 'totp_recovery', "TEXT NOT NULL DEFAULT '[]'"],          // SHA-256 of the unused recovery codes (JSON list)
+    ['users', 'tg_chat_id', 'TEXT'],                                  // the customer's own Telegram chat, for order updates (NULL = not linked)
+    ['users', 'tg_name', 'TEXT'],                                     // their Telegram name, shown on the account page
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);

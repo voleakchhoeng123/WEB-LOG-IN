@@ -54,13 +54,34 @@ function khqrTestBox(khqr, csrf) {
 }
 
 const adminViews = {
+  // ---------- Reviews: what customers wrote, and Hide / Show ----------
+  reviews: ({ reviews, page = 1, pages = 1, csrf }) => `
+    ${crumb('/admin/products', t('← Products'))}
+    <h1>${t('Reviews')}</h1>
+    <p class="page-sub">${t('Stars and comments from customers who bought the product. Hide a review to take it off the shop.')}</p>
+    <section class="card inv-card">
+      ${reviews.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>${t('Date')}</th><th>${t('Product')}</th><th>${t('Customer')}</th><th>${t('Stars')}</th><th>${t('Comment')}</th><th></th></tr></thead>
+        <tbody>${reviews.map((r) => `<tr${r.hidden_at ? ' class="row-off"' : ''}>
+          <td class="nowrap">${esc(when(r.updated_at))}</td>
+          <td><a href="/shop/${r.product_id}#reviews">${esc(productNames({ name: r.product_name, name_km: r.product_name_km }).main)}</a></td>
+          <td>${esc(r.name)}<div class="muted-sm">${esc(r.email)}</div></td>
+          <td class="nowrap"><span class="stars">${'★'.repeat(r.rating)}<span class="stars-off">${'★'.repeat(5 - r.rating)}</span></span></td>
+          <td>${r.body ? esc(r.body) : '<span class="muted-sm">—</span>'}${r.hidden_at ? ` <span class="tag">${t('Hidden')}</span>` : ''}</td>
+          <td><form method="post" action="/admin/products/reviews/${r.id}/${r.hidden_at ? 'show' : 'hide'}${page > 1 ? `?page=${page}` : ''}" class="inline">${csrfInput(csrf)}
+            <button class="btn ghost small">${r.hidden_at ? t('Show') : t('Hide')}</button></form></td></tr>`).join('')}</tbody>
+      </table></div>
+      ${pager({ page, pages, href: (n) => `/admin/products/reviews?page=${n}` })}`
+      : `<p class="muted-sm">${t('No reviews yet. Customers can review a product after they bought it.')}</p>`}
+    </section>`,
+
   // ---------- More: every admin tool, grouped ----------
   more: ({ user, csrf, perms = [] }) => {
     const owner = perms.includes('staff'); // Owners also see what is not built yet
     const L = (label, href, perm) => ({ label: t(label), href, perm });
     const groups = [
       [t('Main'), [L('Dashboard', '/admin', 'dashboard'), L('Orders', '/admin/orders', 'orders'), L('Products', '/admin/products', 'products'), L('Categories', '/admin/categories', 'products'),
-        L('Digital Inventory', '/admin/inventory', 'products'), L('Customers', '/admin/customers', 'customers')]],
+        L('Digital Inventory', '/admin/inventory', 'products'), L('Reviews', '/admin/products/reviews', 'products'), L('Customers', '/admin/customers', 'customers')]],
       [t('Sales & Finance'), [L('Payments', '/admin/payments', 'payments'), L('Transactions', '/admin/transactions', 'payments'),
         L('Promotions & Coupons', '/admin/promotions', 'promotions'), L('Refunds', null)]],
       [t('Operations'), [L('Delivery', '/admin/delivery', 'orders'), L('Support Tickets', null), L('Reports & Analytics', null), L('Notifications', '/admin/notifications', 'notifications')]],

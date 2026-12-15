@@ -336,3 +336,11 @@ document.querySelectorAll('[data-qty-step]').forEach(function (box) {
 document.querySelectorAll('select[data-autosubmit]').forEach(function (s) {
   s.addEventListener('change', function () { if (s.form) s.form.submit(); });
 });
+
+// Saved player IDs at checkout: one tap fills the field.
+document.querySelectorAll('[data-fill]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var box = document.getElementById(b.getAttribute('data-fill'));
+    if (box) { box.value = b.getAttribute('data-value'); box.focus(); }
+  });
+});

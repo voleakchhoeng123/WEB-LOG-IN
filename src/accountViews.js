@@ -36,7 +36,7 @@ function ledgerTable(rows) {
 
 const accountViews = {
   // ---------- Account (profile) ----------
-  account: ({ u, stats, values, updates = [], errors = [], pwErrors = [], csrf, rate }) => `
+  account: ({ u, stats, values, updates = [], errors = [], pwErrors = [], csrf, rate, telegramOn = false }) => `
     <section class="card profile-head">
       <span class="avatar big" aria-hidden="true">${esc(firstChar(u.name || u.email).toUpperCase())}</span>
       <div class="profile-id">
@@ -53,6 +53,14 @@ const accountViews = {
       <div class="stat"><span class="stat-n">${usd(stats.spent)}</span><span class="stat-l">${t('Total spent')}</span>
         <span class="stat-s">${stats.last ? t('Last order {date}', { date: esc(dateOnly(stats.last)) }) : '&nbsp;'}</span></div>
     </div>
+    ${telegramOn ? `<section class="card tg-card" id="telegram">
+      <span class="tg-ico" aria-hidden="true">✈️</span>
+      <div class="tg-text">${u.tg_chat_id
+        ? `<h2>${t('Telegram updates are on')}</h2><p class="muted-sm">${t('Linked to {name}. Order and top-up updates are sent there.', { name: `<strong>${esc(u.tg_name || 'Telegram')}</strong>` })}</p>`
+        : `<h2>${t('Get your updates on Telegram')}</h2><p class="muted-sm">${t('Payment received, code ready, top-up added: we message you on Telegram right away.')}</p>`}</div>
+      <form method="post" action="/account/telegram/${u.tg_chat_id ? 'unlink' : 'link'}" class="tg-form">${csrfInput(csrf)}
+        <button class="btn small${u.tg_chat_id ? ' ghost' : ''}">${u.tg_chat_id ? t('Turn off') : t('Link Telegram')}</button></form>
+    </section>` : ''}
     ${updates.length ? `<section class="card inv-card" id="updates">
       <h2>${t('Updates')}</h2>
       <ul class="notice-list">${updates.map((n) => `<li${n.fresh ? ' class="fresh"' : ''}><a href="${n.href}">

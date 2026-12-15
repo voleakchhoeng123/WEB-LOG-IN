@@ -6,6 +6,8 @@ const ACTION_LABEL = {
   'admin.login': 'Signed in',
   'product.created': 'Added the product {name}',
   'product.edited': 'Edited the product {name}',
+  'review.hidden': 'Hid a review of {name} by {email}',
+  'review.shown': 'Showed again a review of {name} by {email}',
   'product.price': 'Changed the price of {name} from {old} to {new}',
   'stock.added': 'Added stock to {name}: {old} → {new}',
   'stock.set': 'Corrected the stock of {name}: {old} → {new}',
@@ -56,7 +58,7 @@ const ACTION_LABEL = {
 
 // The filter on the Activity page: key -> label and the actions it covers.
 const GROUPS = {
-  products: { label: 'Products', actions: ['product.created', 'product.edited', 'product.price', 'category.added', 'category.edited', 'category.deleted'] },
+  products: { label: 'Products', actions: ['product.created', 'product.edited', 'product.price', 'category.added', 'category.edited', 'category.deleted', 'review.hidden', 'review.shown'] },
   stock: { label: 'Stock', actions: ['stock.added', 'stock.set', 'items.added', 'items.removed', 'items.expired', 'items.restored'] },
   orders: { label: 'Orders', actions: ['order.status', 'order.refund', 'order.delivery', 'order.expired', 'order.khqr_paid', 'orders.export'] },
   payments: { label: 'Payments', actions: ['payment.settings', 'settings.numbering', 'backup.run', 'promo.topup_bonus', 'coupon.created', 'coupon.on', 'coupon.off', 'coupon.deleted', 'notify.settings', 'orders.expiry', 'khqr.settings', 'khqr.test_paid'] },

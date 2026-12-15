@@ -22,7 +22,7 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     const u = me(req);
     const updates = notices.list(u.id).map((n) => ({ text: notices.sentence(n), href: notices.linkOf(n), at: n.created_at, fresh: !n.read_at }));
     notices.markAllRead(u.id); // shown now (after reading the list, so this visit still marks which ones are new)
-    res.status(status).send(render(req, 'Account', av.account({ u, updates, stats: stats(u.id), values: valuesOf(u), csrf: csrfToken(req), rate, ...extra })));
+    res.status(status).send(render(req, 'Account', av.account({ u, updates, stats: stats(u.id), values: valuesOf(u), csrf: csrfToken(req), rate, telegramOn: notifier.configured, ...extra })));
   };
 
   app.get('/account', requireUser, notAdmin, (req, res) => page(req, res));
