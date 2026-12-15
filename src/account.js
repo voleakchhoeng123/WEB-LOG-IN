@@ -120,6 +120,13 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
   app.post('/wallet/topup', limiter(20), requireUser, notAdmin, async (req, res) => {
     const v = { amount: text(req.body.amount), method: text(req.body.method), reference: text(req.body.reference) };
     const methods = topupMethods().map((a) => a.method);
+    // One unpaid QR at a time: pressing "Get my QR code" again (or twice) goes back to the QR already waiting.
+    const unpaidQr = v.method === 'khqr' && db.prepare(`SELECT id FROM topup_requests WHERE user_id = ? AND method = 'khqr' AND status = 'pending'
+      AND khqr_problem IS NULL ORDER BY id DESC LIMIT 1`).get(req.user.id);
+    if (unpaidQr) {
+      flash(req, 'error', t('You already have a QR code waiting. Pay it, or cancel it to make a new one.'));
+      return res.redirect(`/wallet#pay-${unpaidQr.id}`);
+    }
     if (v.method === 'khqr') v.reference = wallet.newReference(); // the QR carries its own reference
     if (!v.reference && v.method !== 'manual') v.reference = wallet.newReference(); // the customer did not type one (or has no script): make one
     const cents = parseUsd(v.amount);

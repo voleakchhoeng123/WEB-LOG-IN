@@ -119,6 +119,7 @@ const accountViews = {
     const pending = requests.filter((r) => r.status === 'pending');
     const khqrWaiting = pending.filter((r) => r.method === 'khqr');
     const shopWaiting = pending.filter((r) => r.method !== 'khqr');
+    const unpaidQr = khqrWaiting.find((r) => !r.khqr_problem); // only one at a time: the form points to it instead of making another
     const accountOf = (m) => (accounts.find((a) => a.method === m) || {}).account || '';
     // Where the customer is: choosing an amount, or waiting for the shop to confirm (the money is already sent).
     const at = shopWaiting.length ? 2 : 0;
@@ -217,7 +218,10 @@ const accountViews = {
               <p class="muted-sm">${t('Write this reference in the note of your payment, so the shop can find it. Already have a transaction ID? Type it here instead.')}</p>
               ${fileField('proof', 'Payment screenshot (optional)')}</div>`}
           ${manualOnly ? fileField('proof', 'Payment screenshot (optional)') : ''}
-          ${methods.includes('khqr') ? `<button class="btn full khqr-only">${t('Get my QR code')}</button>` : ''}
+          ${!methods.includes('khqr') ? '' : unpaidQr
+            ? `<p class="callout khqr-only">${t('You already have a QR code waiting. Pay it, or cancel it to make a new one.')}</p>
+              <a class="btn full khqr-only" href="#pay-${unpaidQr.id}">${t('Go to my QR code')}</a>`
+            : `<button class="btn full khqr-only">${t('Get my QR code')}</button>`}
           <button class="btn full${methods.includes('khqr') ? ' manual-only' : ''}">${t('Send top-up request')}</button>
         </form>
         ${manualOnly ? `<p class="muted-sm">${t('No payment account is set up yet. Send your request and the shop will message you the payment details.')}</p>` : ''}

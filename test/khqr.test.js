@@ -221,6 +221,22 @@ test('a top-up QR nobody paid is closed an hour after it ran out, so it stops co
   assert.equal((await browser().req(`/wallet/requests/${id}/payment-status`)).status, 302);
 });
 
+test('only one unpaid top-up QR at a time: asking again goes back to it; after paying or cancelling a new one can be made', async () => {
+  const b = await buyer(); const id = await topupKhqr(b);
+  const count = () => db.prepare("SELECT COUNT(*) AS n FROM topup_requests WHERE method = 'khqr'").get().n;
+  assert.equal(await topupKhqr(b, '20'), id, 'the same QR again'); assert.equal(await topupKhqr(b), id);
+  assert.equal(count(), 1);
+  const page = (await b.req('/wallet')).html;
+  assert.match(page, /You already have a QR code waiting/); assert.match(page, new RegExp(`href="#pay-${id}">Go to my QR code`)); assert.doesNotMatch(page, /Get my QR code/);
+  await b.submit('/wallet', `/wallet/requests/${id}/cancel`, {});
+  const second = await topupKhqr(b, '5');
+  assert.notEqual(second, id); assert.equal(count(), 2);
+  pay(topup(second)); db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(second);
+  await checkKhqr(); assert.equal(topup(second).status, 'approved');
+  assert.notEqual(await topupKhqr(b, '5'), second, 'paid: a new QR is allowed');
+  assert.match((await b.req('/wallet')).html, /Get my QR code|Go to my QR code/);
+});
+
 test('an expired QR is replaced by a new one; a refused token is never shown', async () => {
   const b = await buyer(); const id = await buyKhqr(b);
   const old = order(id).khqr_md5;

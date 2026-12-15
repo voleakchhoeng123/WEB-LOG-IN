@@ -106,7 +106,13 @@ input, select, textarea { width:100%; min-height:48px; padding:11px 14px; border
   background:var(--input); color:var(--text); font:inherit; transition:border-color .15s, box-shadow .15s; }
 input[type=radio], input[type=checkbox] { width:auto; min-height:0; accent-color:var(--accent); }
 textarea { resize:vertical; min-height:88px; }
-select { appearance:auto; }
+/* Dropdowns: the browser's arrow is replaced by one soft chevron with even space around it, the same on every browser. */
+select { appearance:none; -webkit-appearance:none; cursor:pointer; padding-right:44px; text-overflow:ellipsis;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8f98' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat:no-repeat; background-position:right 14px center; background-size:18px 18px; }
+select:hover, select:focus { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23f26a00' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
+select::-ms-expand { display:none; }
+select option { background:var(--card); color:var(--text); }
 input::placeholder { color:var(--muted); opacity:.75; }
 input:hover, select:hover, textarea:hover { border-color:color-mix(in srgb, var(--accent) 35%, var(--line)); }
 input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 4px var(--accent-soft); }
@@ -431,7 +437,7 @@ nav.bottom .count { position:absolute; top:-5px; right:2px; min-width:18px; heig
 .filter-bar input[type=search] { grid-column:span 2; }
 .filter-bar input[type=search], .filter-bar select { width:100%; min-width:0; height:44px; min-height:44px; padding-top:0; padding-bottom:0; box-sizing:border-box; }
 .filter-actions .btn { height:44px; min-height:44px; }
-.filter-bar select.on { border-color:var(--accent); background:var(--accent-soft); font-weight:600; }
+.filter-bar select.on { border-color:var(--accent); background-color:var(--accent-soft); font-weight:600; }
 .filter-actions { display:flex; gap:8px; align-items:center; }
 .filter-count { margin:-4px 0 14px; }
 @media (max-width:900px) { .filter-bar { grid-template-columns:repeat(2, minmax(0,1fr)); } .filter-actions { grid-column:span 2; } }
@@ -960,7 +966,7 @@ form:not(:has(input[name="method"][value="khqr"]:checked)) .khqr-only { display:
 /* Shop: product count and "Sort by" above the grid. */
 .sort-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 14px; flex-wrap:wrap; }
 .sort-pick { display:flex; align-items:center; gap:8px; font-size:.875rem; font-weight:600; color:var(--muted); margin:0; }
-.sort-pick select { width:auto; min-height:38px; padding:6px 32px 6px 12px; font-size:.875rem; }
+.sort-pick select { width:auto; min-height:38px; padding:6px 36px 6px 12px; font-size:.875rem; background-position:right 10px center; background-size:16px 16px; }
 /* Email confirmation: a slim bar on every page until confirmed, and the confirm page. */
 .verify-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 18px; padding:10px 14px; border-radius:var(--radius-sm);
   background:var(--accent-soft); font-size:.9rem; }
@@ -1211,3 +1217,14 @@ td { vertical-align: middle; }
 tbody tr:last-child td { border-bottom: 0; }
 /* Cards stacked straight on the page always keep a gap between them. */
 main > .card + .card, main > .card + section, main > section.card + .card, main > .table-wrap + .card { margin-top: 20px; }
+/* Filter rows (Products, Customers, Transactions, Orders): one soft panel, every box and button the same height, the button filling its slot. */
+.filter-bar, .order-search { padding:12px; background:var(--card); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 1px 2px rgba(0,0,0,.04); }
+.filter-bar { margin-bottom:16px; }
+.filter-actions .btn { flex:1; margin:0; justify-content:center; padding-left:16px; padding-right:16px; }
+.order-search { padding:14px 16px 16px; margin-bottom:16px; }
+.order-search label { font-size:.8125rem; color:var(--muted); }
+.order-search input, .order-search .btn { height:44px; min-height:44px; }
+.order-search input[type="date"] { padding-top:0; padding-bottom:0; }
+@media (max-width:900px) { .filter-actions { grid-column:auto; } }
+@media (max-width:560px) { .order-search .btn { flex:1; } }
+@media (max-width:560px) { select { padding-right:34px; background-position:right 10px center; background-size:16px 16px; } .filter-bar input[type=search], .filter-bar select { padding-left:12px; } }

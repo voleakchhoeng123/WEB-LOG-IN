@@ -61,9 +61,11 @@ test('More has no "coming soon" left: Refunds, Customer chat and Reports open', 
   const b = await as('boss@shop.com');
   const more = (await b.req('/admin/more')).html;
   assert.doesNotMatch(more, /class="soon"/);
-  for (const href of ['/admin/refunds', '/admin/support', '/admin/reports']) {
+  for (const href of ['/admin/refunds', '/admin/support', '/admin/reports', '/admin/customers']) {
     assert.match(more, new RegExp(`href="${href}"`), href);
-    assert.equal((await b.req(href)).status, 200, href);
+    const page = await b.req(href);
+    assert.equal(page.status, 200, href);
+    assert.match(page.html, /href="\/admin\/more"[^>]*>[^<]*← More/, `${href} has a back button`);
   }
   // A staff member only gets what their role allows: Inventory has the Dashboard, so Reports, but not money or messages.
   const s = await as('stock@shop.com');

@@ -104,6 +104,7 @@ const adminViews = {
 
   // ---------- Customers ----------
   customers: ({ customers, filters, total, matching = customers.length, page = 1, pages = 1 }) => `
+    ${crumb('/admin/more', t('← More'))}
     <h1>${t('Customers')}</h1>
     <p class="page-sub">${t('The people who shop with you. Open a customer to see their orders or suspend their account.')}</p>
     <form class="filter-bar" method="get" action="/admin/customers" role="search" data-autosubmit>

@@ -20,6 +20,7 @@ module.exports = {
   chatButton,
 
   refunds: ({ rows, thisMonth, allTime }) => `
+    ${backButton('/admin/more', t('← More'))}
     <h1>${t('Refunds')}</h1>
     <p class="page-sub">${t('Paid orders that were cancelled, and the money given back.')}</p>
     <div class="stats">
@@ -48,6 +49,7 @@ module.exports = {
     const { months, total, products, methods } = report;
     const nocost = products.some((p) => p.nocost);
     return `
+    ${backButton('/admin/more', t('← More'))}
     <div class="shop-head"><h1>${t('Reports & Analytics')}</h1>
       <div class="head-actions"><a class="btn ghost small" href="/admin/reports.csv" download>${t('Download CSV')}</a></div></div>
     <p class="page-sub">${t('The last 12 months, month by month (Cambodia time). For a single day or week, use the Dashboard.')}</p>

@@ -718,6 +718,7 @@ test('every page opened from a menu or a button starts with a Back button to whe
   for (const [path, expected] of [
     ['/admin/sequence', ['← More>/admin/more']], ['/admin/payments', ['← More>/admin/more']], ['/admin/transactions', ['← More>/admin/more']],
     ['/admin/delivery', ['← More>/admin/more']], ['/admin/activity', ['← More>/admin/more']],
+    ['/admin/refunds', ['← More>/admin/more']], ['/admin/reports', ['← More>/admin/more']], ['/admin/customers', ['← More>/admin/more']],
     ['/admin/categories', ['← Products>/admin/products']], ['/admin/products/new', ['← Products>/admin/products']],
     [`/admin/products/${p}/edit`, ['← Products>/admin/products']], [`/admin/products/${p}/items`, ['← Products>/admin/products', 'Digital Inventory>/admin/inventory']],
     [`/admin/categories/${cat}/edit`, ['← Categories>/admin/categories']], [`/admin/customers/${uid('back1@gmail.com')}`, ['← Customers>/admin/customers']],
@@ -733,7 +734,7 @@ test('every page opened from a menu or a button starts with a Back button to whe
   assert.deepEqual(await first(c, `/orders/${o}`), ['← My orders>/orders']);
   assert.deepEqual(await first(a, `/orders/${o}`), ['← All orders>/admin/orders']);
   // the menu pages themselves have none (they are one tap away in the bottom menu)
-  for (const path of ['/admin', '/admin/orders', '/admin/products', '/admin/inventory', '/admin/customers', '/admin/more']) assert.equal(await first(a, path), undefined, path);
+  for (const path of ['/admin', '/admin/orders', '/admin/products', '/admin/inventory', '/admin/more']) assert.equal(await first(a, path), undefined, path);
   for (const path of ['/', '/shop', '/cart', '/orders', '/account']) assert.equal(await first(c, path), undefined, path);
   const k = await admin('km');
   assert.match((await k.req('/admin/sequence')).html, /← ច្រើនទៀត/);

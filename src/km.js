@@ -1523,4 +1523,6 @@ module.exports = {
   'Products in the bundle': 'ផលិតផលក្នុងកញ្ចប់',
   'Qty': 'ចំនួន',
   '1 sold product has no cost set': 'ផលិតផលដែលបានលក់ ១ មិនទាន់មានថ្លៃដើម',
+  'You already have a QR code waiting. Pay it, or cancel it to make a new one.': 'អ្នកមាន QR មួយកំពុងរង់ចាំរួចហើយ។ សូមបង់វា ឬបោះបង់វាដើម្បីបង្កើតថ្មី។',
+  'Go to my QR code': 'ទៅកាន់ QR របស់ខ្ញុំ',
 };
