@@ -153,7 +153,21 @@ function createApp(config = {}) {
     next();
   });
 
-  function render(req, title, body) {
+  // Link-preview details for a page. Pages can pass their own (a product: its photo, price and description);
+  // everything else shows the shop's picture and tagline. Admin pages get none.
+  const SHARE_IMAGE = { image: `${cfg.baseUrl}/og.png`, imageWidth: 1200, imageHeight: 630 };
+  function shareMeta(req, title, meta) {
+    if (req.path.startsWith('/admin')) return null;
+    const own = meta || {};
+    const image = own.image ? { image: own.image.startsWith('/') ? cfg.baseUrl + own.image : own.image } : SHARE_IMAGE;
+    return {
+      title: own.title || (req.path === '/' ? `SELLING KH · ${t('Digital products, delivered fast.')}` : `${t(title)} · SELLING KH`),
+      description: own.description || t('Game top-ups, gift cards, subscriptions and software. Scan KHQR with any bank app or pay from your balance, and get your code or link right after payment.'),
+      url: cfg.baseUrl + req.path, type: own.type, price: own.price, ...image,
+    };
+  }
+
+  function render(req, title, body, meta) {
     const flash = req.session.flash;
     delete req.session.flash;
     const user = req.user ? { ...req.user, csrf: csrfToken(req), perms: permissionsOf(req.user), unread: req.user.is_admin ? 0 : notices.unread(req.user.id) } : null;
@@ -164,7 +178,7 @@ function createApp(config = {}) {
     }
     const unconfirmed = req.user && !verify.isVerified(req.user) && !req.path.startsWith('/verify')
       ? `<div class="verify-bar">✉️ <span>${t('Please confirm your email: we sent a link to {email}.', { email: escHtml(req.user.email) })}</span> <a class="btn small" href="/verify">${t('Open')}</a></div>` : '';
-    return layout({ title, body: unconfirmed + body, user, flash, cartCount, path });
+    return layout({ title, body: unconfirmed + body, user, flash, cartCount, path, meta: req.method === 'GET' ? shareMeta(req, title, meta) : null });
   }
   const flash = (req, type, text) => { req.session.flash = { type, text }; };
 

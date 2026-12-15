@@ -74,7 +74,22 @@ function bottomMenu({ user, cartCount, path }) {
   </nav>`;
 }
 
-function layout({ title, body, user, flash, cartCount = 0, path = '/' }) {
+// Link previews: what Facebook, Messenger, Telegram and others show when a shop link is shared.
+// `m` = { title, description, url, image, imageWidth, imageHeight, type, price } (all absolute links).
+function shareTags(m, lang) {
+  if (!m) return '';
+  const tag = (prop, content) => (content === undefined || content === null || content === '' ? ''
+    : `\n  <meta property="${prop}" content="${esc(String(content))}">`);
+  return `\n  <meta name="description" content="${esc(m.description)}">` +
+    tag('og:site_name', BRAND) + tag('og:type', m.type || 'website') + tag('og:title', m.title) +
+    tag('og:description', m.description) + tag('og:url', m.url) + tag('og:image', m.image) +
+    tag('og:image:width', m.imageWidth) + tag('og:image:height', m.imageHeight) +
+    tag('og:locale', lang === 'km' ? 'km_KH' : 'en_US') +
+    (m.price ? tag('product:price:amount', m.price) + tag('product:price:currency', 'USD') : '') +
+    `\n  <meta name="twitter:card" content="${m.imageWidth ? 'summary_large_image' : 'summary'}">`;
+}
+
+function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = null }) {
   const lang = getLang();
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -84,7 +99,7 @@ function layout({ title, body, user, flash, cartCount = 0, path = '/' }) {
   <title>${esc(t(title))} · ${BRAND}</title>
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <meta name="color-scheme" content="light dark">
+  <meta name="color-scheme" content="light dark">${shareTags(meta, lang)}
   <link rel="stylesheet" href="/style.css">
   <script src="/theme.js"></script>
   <script src="/app.js" defer></script>

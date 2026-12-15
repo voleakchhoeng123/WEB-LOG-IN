@@ -583,6 +583,19 @@ All four are set up in *More → Promotions & Coupons*.
   asked to check first, so a sale is never overwritten. Products delivered from a list show their count and an
   *Add codes* link instead (their stock is the list).
 
+### Link previews (Facebook, Messenger, Telegram)
+
+When a shop link is shared, the app shows a preview card instead of a bare link:
+
+- **A product link** shows the product's photo, its name and price (the sale price during a flash sale), and the
+  start of its description (or *Out of stock*).
+- **Any other shop page** shows the shop picture `public/og.png` (1200 × 630, the SELLING KH logo with
+  *Digital products, delivered fast.*) and the shop's tagline. Replace the file to change it.
+- The text follows the language the visitor reads (English or Khmer). Admin pages have no preview.
+- Previews need the shop online: Facebook and Telegram fetch the picture from `BASE_URL`, so it must be the
+  real `https://` address. To refresh a preview Facebook has already saved, paste the link into Facebook's
+  *Sharing Debugger* and press *Scrape Again*.
+
 
 ## Look and feel
 

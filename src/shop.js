@@ -337,8 +337,14 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     if (!p || !p.active) return notFound(req, res);
     const me = req.user && !req.user.is_admin ? req.user.id : null;
     const reviews = { summary: extras.summary(p.id), list: extras.reviewsOf(p.id), mine: me ? extras.myReview(me, p.id) : null, canReview: me ? extras.bought(me, p.id) : false };
+    // Link preview: the product's photo, its price now (a flash sale included) and the start of its description.
+    const price = livePrice(p);
+    const about = p.description.replace(/\s+/g, ' ').trim();
+    const share = { type: 'product', image: imageOf(p) || undefined, price: (price / 100).toFixed(2),
+      title: `${productNames(p).main} · ${usd(price)}`,
+      description: [p.stock < 1 ? t('Out of stock') : '', about.length > 200 ? `${about.slice(0, 197)}…` : about].filter(Boolean).join(' · ') || undefined };
     res.send(render(req, productNames(p).main, sv.product({ p, rate, csrf: csrfToken(req), category: p.category_id ? q.categoryOne.get(p.category_id) : null,
-      reviews, watching: me ? extras.watching(me, p.id) : false, signedIn: !!req.user, bundles: promos.bundlesFor(p.id) })));
+      reviews, watching: me ? extras.watching(me, p.id) : false, signedIn: !!req.user, bundles: promos.bundlesFor(p.id) }), share));
   });
 
   // ---------- Cart ----------
