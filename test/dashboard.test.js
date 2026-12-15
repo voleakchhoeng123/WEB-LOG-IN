@@ -330,7 +330,7 @@ test('still read-only: no forms or inputs at all, and no link into Products or C
   const menu = html.match(/<nav class="bottom"[\s\S]*?<\/nav>/)[0];
   const hrefs = [...html.replace(menu, '').matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(hrefs.filter((h) => /^\/admin\/(products|categories)/.test(h)), []);
-  for (const h of hrefs) assert.match(h, /^(\/orders\/\d+|\/admin\/orders(\?status=pending)?|\/admin\/delivery|\/admin\/payments(#topups)?|\/admin\/customers|\/admin(\?range=\w+)?|\/admin\?(range=\w+&)?chart=profit|\/lang\/\w+\?next=.*|\/|\/favicon\.png|\/apple-touch-icon\.png|\/style\.css)$/, h);
+  for (const h of hrefs) assert.match(h, /^(\/orders\/\d+|\/admin\/orders(\?status=pending)?|\/admin\/delivery|\/admin\/payments(#topups)?|\/admin\/customers|\/admin(\?range=\w+)?|\/admin\?(range=\w+&)?chart=profit|\/lang\/\w+\?next=.*|\/|\/favicon\.png|\/apple-touch-icon\.png|\/manifest\.webmanifest|\/style\.css)$/, h);
   assert.doesNotMatch(html, /Add stock<\/a>|\+ Add stock|Add product|Edit<\/a>/);
 });
 

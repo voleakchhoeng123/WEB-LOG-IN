@@ -10,6 +10,8 @@ const { SqliteStore } = require('./sessionStore');
 const { createMailer } = require('./mailer');
 const { createVerify, registerVerify } = require('./verify');
 const { layout, views, safeNext } = require('./views');
+const { createChat } = require('./backoffice');
+const { chatButton } = require('./backofficeViews');
 const { t, detect, runWith } = require('./i18n');
 const { registerShop } = require('./shop');
 const { normalizePhone } = require('./phone');
@@ -167,6 +169,7 @@ function createApp(config = {}) {
     };
   }
 
+  const chatSetting = createChat(db);
   function render(req, title, body, meta) {
     const flash = req.session.flash;
     delete req.session.flash;
@@ -178,7 +181,9 @@ function createApp(config = {}) {
     }
     const unconfirmed = req.user && !verify.isVerified(req.user) && !req.path.startsWith('/verify')
       ? `<div class="verify-bar">✉️ <span>${t('Please confirm your email: we sent a link to {email}.', { email: escHtml(req.user.email) })}</span> <a class="btn small" href="/verify">${t('Open')}</a></div>` : '';
-    return layout({ title, body: unconfirmed + body, user, flash, cartCount, path, meta: req.method === 'GET' ? shareMeta(req, title, meta) : null });
+    // The Telegram chat button: shop pages only, never for the shop's own staff.
+    const chat = req.user?.is_admin || req.path.startsWith('/admin') ? '' : chatButton(chatSetting.username());
+    return layout({ title, body: unconfirmed + body, user, flash, cartCount, path, chat, meta: req.method === 'GET' ? shareMeta(req, title, meta) : null });
   }
   const flash = (req, type, text) => { req.session.flash = { type, text }; };
 

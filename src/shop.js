@@ -17,6 +17,7 @@ const { gate, can, firstAllowedPath } = require('./staff');
 const { registerStaff } = require('./staffRoutes');
 const { registerAccount } = require('./account');
 const { registerAdminExtra } = require('./adminExtra');
+const { registerBackoffice, createChat } = require('./backoffice');
 const { adminViews: av } = require('./adminViews');
 
 // Thrown inside a transaction to show a friendly message and undo everything.
@@ -1254,6 +1255,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   registerAccount(app, { db, render, csrfToken, flash, limiter, requireUser, notAdmin, tx, settings, wallet, rate, notifier, notices, proofs, khqrPay, payQr });
   registerProofs(app, { db, proofs, notifier, flash, limiter, requireUser, notAdmin, notFound, toId });
   registerPromos(app, { db, promos, render, csrfToken, flash, requireAdmin, notAdmin, notFound, toId, text, activity, MAX_QTY });
+  registerBackoffice(app, { db, render, csrfToken, flash, requireAdmin, text, activity, chat: createChat(db) });
   registerAdminExtra(app, { promos, db, render, csrfToken, flash, requireAdmin, tx, notFound, toId, text, rate, settings, activity, wallet, notifier, notices, proofs, coupons, backups, khqrStatus: () => ({ ...khqrPay.status(), rate }), khqrTest: khqrPay, payQr });
 }
 

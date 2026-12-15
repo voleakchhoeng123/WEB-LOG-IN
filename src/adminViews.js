@@ -83,8 +83,8 @@ const adminViews = {
       [t('Main'), [L('Dashboard', '/admin', 'dashboard'), L('Orders', '/admin/orders', 'orders'), L('Products', '/admin/products', 'products'), L('Categories', '/admin/categories', 'products'),
         L('Digital Inventory', '/admin/inventory', 'products'), L('Reviews', '/admin/products/reviews', 'products'), L('Customers', '/admin/customers', 'customers')]],
       [t('Sales & Finance'), [L('Payments', '/admin/payments', 'payments'), L('Transactions', '/admin/transactions', 'payments'),
-        L('Promotions & Coupons', '/admin/promotions', 'promotions'), L('Refunds', null)]],
-      [t('Operations'), [L('Delivery', '/admin/delivery', 'orders'), L('Support Tickets', null), L('Reports & Analytics', null), L('Notifications', '/admin/notifications', 'notifications')]],
+        L('Promotions & Coupons', '/admin/promotions', 'promotions'), L('Refunds', '/admin/refunds', 'payments')]],
+      [t('Operations'), [L('Delivery', '/admin/delivery', 'orders'), L('Customer chat', '/admin/support', 'notifications'), L('Reports & Analytics', '/admin/reports', 'dashboard'), L('Notifications', '/admin/notifications', 'notifications')]],
       [t('System'), [L('Staff & Permissions', '/admin/staff', 'staff'), L('Backups', '/admin/backups', 'staff'), L('Activity Logs', '/admin/activity', 'activity'), L('Sequence', '/admin/sequence', 'sequence')]],
     ].map(([name, links]) => [name, links.filter((l) => (l.href ? perms.includes(l.perm) : owner))]).filter(([, links]) => links.length);
     return `

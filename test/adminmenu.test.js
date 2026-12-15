@@ -79,7 +79,7 @@ test('the admin menu has six entries and More lists every tool in the plan, grou
   for (const href of ['/admin/inventory', '/admin/customers', '/admin/payments', '/admin/transactions', '/admin/delivery', '/admin/activity', '/admin/categories', '/admin/sequence', '/admin/promotions', '/admin/staff', '/admin/notifications']) {
     assert.match(html, new RegExp(`href="${href}"`), href);
   }
-  assert.equal((html.match(/<li class="soon">/g) || []).length, 3); // refunds, tickets, reports
+  assert.equal((html.match(/<li class="soon">/g) || []).length, 0); // nothing left "coming soon"
   assert.doesNotMatch(html, /href="\/shop"|href="\/cart"/);
 });
 

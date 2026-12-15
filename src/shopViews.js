@@ -886,6 +886,7 @@ const shopViews = {
     ${backButton('/admin/products', t('← Products'))}
     <div class="shop-head"><h1>${t('Quick edit')}</h1></div>
     <p class="page-sub">${t('Change photos, prices, your costs and stock for every product here, then press Save all once.')}</p>
+    <p class="photo-size">📐 ${t('Best size: 1200 × 900 pixels (landscape, 4:3). Keep the logo or text in the middle: the edges can be cut on phones and in the cart.')}</p>
     ${failed ? `<div class="flash error" role="alert"><p>${t('Nothing was saved. Please fix the rows marked in red. If you chose photos, choose them again.')}</p></div>` : ''}
     ${missing.length ? `<p class="qe-todo">${t('To do:')} ${missing.map(([n, label]) => `<span class="chip">${n} ${esc(label)}</span>`).join(' ')}</p>`
       : live.length ? `<p class="qe-todo">✓ ${t('Every product on sale has a photo, a cost and stock.')}</p>` : ''}
@@ -899,7 +900,7 @@ const shopViews = {
           return `<tr class="${errs.length ? 'qe-bad' : ''}${p.active ? '' : ' qe-hidden'}" data-qe>
           <td class="qe-photo"><span class="qe-thumb">${thumb(p)}</span>
             <label class="btn ghost small"><span data-qe-pick data-done="${esc(t('✓ New photo'))}">${imageOf(p) ? t('Change') : t('Add photo')}</span>
-              <input type="file" name="photo_${id}" accept="image/jpeg,image/png,image/webp" class="sr-only"></label></td>
+              <input type="file" name="photo_${id}" accept="image/jpeg,image/png,image/webp" class="sr-only" data-shrink data-shrink-name="photo.jpg"></label></td>
           <td class="qe-name"><a href="/admin/products/${id}/edit">${esc(p.name)}</a>${p.active ? '' : ` <span class="badge cancelled">${t('Hidden')}</span>`}
             ${errs.length ? `<ul class="qe-errs">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}</td>
           <td data-label="${esc(t('Price'))} ($)"><input name="price_${id}" value="${esc(v.price)}" inputmode="decimal" maxlength="12" required aria-label="${esc(t('Price'))}" data-qe-price>
@@ -1047,7 +1048,8 @@ const shopViews = {
           ${photo ? `<div class="photo-now"><img src="${esc(photo)}" alt="">
             <label class="check"><input type="checkbox" name="remove_photo" value="1"> ${t('Remove this photo')}</label></div>` : ''}
           <input id="photo" name="photo" type="file" accept="image/jpeg,image/png,image/webp" data-shrink data-shrink-name="photo.jpg">
-          <p class="muted-sm">${t('JPG, PNG or WebP, up to 5 MB. A square picture looks best.')}</p>
+          <p class="photo-size">📐 ${t('Best size: 1200 × 900 pixels (landscape, 4:3). Keep the logo or text in the middle: the edges can be cut on phones and in the cart.')}</p>
+          <p class="muted-sm">${t('JPG, PNG or WebP, up to 5 MB. Big phone photos are made smaller for you.')}</p>
         </div>
         ${field('image_url', 'Or an image link (optional, must start with https://)', 'url', values.image_url, 'maxlength="500"')}
         <label class="check"><input type="checkbox" name="active" value="1"${values.active === false ? '' : ' checked'}> ${t('Show in the shop')}</label>
@@ -1059,6 +1061,6 @@ const shopViews = {
 // Small pieces the other admin pages (adminViews.js) reuse.
 const dateOnly = (ms) => new Date(ms).toLocaleDateString(getLang() === 'km' ? 'km-KH-u-nu-latn' : 'en-GB',
   { timeZone: 'Asia/Phnom_Penh', dateStyle: 'medium' });
-const helpers = { when, dateOnly, badge, csrfInput, payText, statusText, ageText, waitClass, orderNo, changeHtml, textarea, provinceSelect, firstChar, emptyState };
+const helpers = { when, dateOnly, badge, csrfInput, payText, statusText, ageText, waitClass, orderNo, changeHtml, textarea, provinceSelect, firstChar, emptyState, meters };
 
 module.exports = { shopViews, orderNo, MAX_QTY, helpers };

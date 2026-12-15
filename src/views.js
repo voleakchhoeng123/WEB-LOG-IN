@@ -89,7 +89,7 @@ function shareTags(m, lang) {
     `\n  <meta name="twitter:card" content="${m.imageWidth ? 'summary_large_image' : 'summary'}">`;
 }
 
-function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = null }) {
+function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = null, chat = '' }) {
   const lang = getLang();
   return `<!DOCTYPE html>
 <html lang="${lang}">
@@ -99,6 +99,10 @@ function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = nu
   <title>${esc(t(title))} · ${BRAND}</title>
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#f6f4f1" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="SELLING KH">
   <meta name="color-scheme" content="light dark">${shareTags(meta, lang)}
   <link rel="stylesheet" href="/style.css">
   <script src="/theme.js"></script>
@@ -117,6 +121,7 @@ function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = nu
     ${flash ? `<div class="flash ${esc(flash.type)}" role="status">${icon(flash.type)}<div>${esc(flash.text)}</div></div>` : ''}
     ${body}
   </main>
+  ${chat}
   ${bottomMenu({ user, cartCount, path })}
 </body>
 </html>`;

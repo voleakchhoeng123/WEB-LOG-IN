@@ -1109,3 +1109,18 @@ tr.row-off td{opacity:.55}
   .qe-table td:has([data-qe-profit])::before { display: inline; margin: 0; }
   .qe-table td:has([data-qe-profit]) .muted-sm { display: inline; }
 }
+
+/* ---------- Customer chat button (Telegram), install card, reports ---------- */
+.chat-fab { position: fixed; right: 16px; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 25; display: inline-flex; align-items: center; gap: 8px;
+  padding: 12px 16px; border-radius: 999px; background: #229ed9; color: #fff; font-weight: 600; text-decoration: none; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
+.chat-fab:hover, .chat-fab:focus-visible { background: #1b8bc0; color: #fff; }
+.chat-fab:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 699px) { .chat-fab { padding: 13px; } .chat-fab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }
+@media (min-width: 900px) { .chat-fab { bottom: 24px; right: 24px; } }
+.chat-preview { min-height: 56px; }
+.chat-preview .chat-fab { position: static; }
+.install-card .install-ico { width: 48px; height: 48px; border-radius: 12px; flex: none; }
+.report-table td, .report-table th { white-space: nowrap; }
+.report-table tr.quiet td { color: var(--muted); }
+.report-table tfoot th { border-top: 2px solid var(--line); text-align: left; }
+.photo-size { margin: 6px 0 4px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); font-size: .875rem; }

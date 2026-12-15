@@ -165,6 +165,7 @@
     var label = btn.textContent;
     btn.addEventListener('click', function () {
       var text = btn.getAttribute('data-copy');
+      if (!text) return; // the invite link's button copies its text box instead (handled further down)
       function done() {
         btn.textContent = btn.getAttribute('data-done') || 'Copied';
         setTimeout(function () { btn.textContent = label; }, 1800);
@@ -392,3 +393,22 @@ document.querySelectorAll('tr[data-qe]').forEach(function (row) {
     if (file.files && file.files.length) { pick.textContent = pick.getAttribute('data-done'); pick.className = 'qe-picked'; }
   });
 });
+
+// "Get the app" card on the account page: shown only when this phone or browser can add the shop as an app.
+(function () {
+  var card = document.querySelector('[data-install-card]');
+  if (!card) return;
+  if ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone) return; // already opened as the app
+  var btn = card.querySelector('[data-install]'); var waiting = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); waiting = e;
+    card.hidden = false; btn.hidden = false; card.querySelector('[data-install-any]').hidden = false;
+  });
+  btn.addEventListener('click', function () {
+    if (!waiting) return;
+    waiting.prompt();
+    waiting.userChoice.then(function () { waiting = null; card.hidden = true; });
+  });
+  window.addEventListener('appinstalled', function () { card.hidden = true; });
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) { card.hidden = false; card.querySelector('[data-install-ios]').hidden = false; }
+})();

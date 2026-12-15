@@ -66,6 +66,13 @@ const accountViews = {
       <form method="post" action="/account/telegram/${u.tg_chat_id ? 'unlink' : 'link'}" class="tg-form">${csrfInput(csrf)}
         <button class="btn small${u.tg_chat_id ? ' ghost' : ''}">${u.tg_chat_id ? t('Turn off') : t('Link Telegram')}</button></form>
     </section>` : ''}
+    <section class="card tg-card install-card" data-install-card hidden>
+      <img class="install-ico" src="/icon-192.png" width="48" height="48" alt="">
+      <div class="tg-text"><h2>${t('Get the SELLING KH app')}</h2>
+        <p class="muted-sm" data-install-any hidden>${t('Add the shop to your home screen. It opens like an app, with no app store needed.')}</p>
+        <p class="muted-sm" data-install-ios hidden>${t('On iPhone: tap the Share button in Safari, then "Add to Home Screen".')}</p></div>
+      <button type="button" class="btn small" data-install hidden>${t('Install')}</button>
+    </section>
     ${updates.length ? `<section class="card inv-card" id="updates">
       <h2>${t('Updates')}</h2>
       <ul class="notice-list">${updates.map((n) => `<li${n.fresh ? ' class="fresh"' : ''}><a href="${n.href}">

@@ -299,9 +299,8 @@ share link that serves the image, or any image host). Photo upload is not built 
 
 ### The rest of the admin menu (Inventory, Customers, Payments, ...)
 
-**More** lists the tools in four groups. Built: Digital Inventory, Customers, Payments, Transactions,
-Delivery, Activity Logs (and Categories). Shown as "Coming soon": Promotions & Coupons, Refunds, Support
-Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
+**More** lists every tool in four groups (Main, Sales & Finance, Operations, System). Everything on it is
+built; nothing is "coming soon" any more. Staff only see the tools their role allows.
 
 - **Inventory** (`/admin/inventory`): every digital product with *Total, Available, Reserved, Sold, Expired*
   and a status (In stock / Low / Out of stock). *Reserved* = held by an unpaid order, *Sold* = given to a paying
@@ -596,6 +595,25 @@ When a shop link is shared, the app shows a preview card instead of a bare link:
   real `https://` address. To refresh a preview Facebook has already saved, paste the link into Facebook's
   *Sharing Debugger* and press *Scrape Again*.
 
+### Refunds, Reports & Analytics, Customer chat and the app
+
+- **Refunds** (*More → Refunds*): every paid order that was cancelled, with what went back to the customer's
+  balance (or *not through the balance* when you returned the money another way), totals for this month and
+  overall, and the steps to give a refund. Needs the *Payments* permission.
+- **Reports & Analytics** (*More → Reports & Analytics*): the last 12 months, month by month (Cambodia time):
+  paid orders, sales, discounts, payment fees, net profit, refunds and new customers, with a total row. Below:
+  the 10 best products of the year with their profit (*No cost set* until you add the cost in Quick edit), and
+  how customers paid. **Download CSV** gives the month table as a spreadsheet. Needs the *Dashboard* permission.
+- **Customer chat** (*More → Customer chat*): type your Telegram username (`@name`, or paste your `t.me/` link).
+  Every shop page then has a blue **Chat with us** button at the bottom right (a round icon on phones) that
+  opens a Telegram chat with you. Leave it empty to hide the button. Staff and admin pages never show it.
+  Needs the *Notifications* permission.
+- **Install as an app:** the shop has an app manifest and icons (`public/manifest.webmanifest`,
+  `public/icon-192.png`, `public/icon-512.png`), so phones can add it to the home screen, where it opens full
+  screen like an app. On Android/Chrome the customer's account page shows a **Get the SELLING KH app → Install**
+  card when the phone offers it; on iPhone the card explains *Share → Add to Home Screen*. This needs the shop
+  online on `https://`.
+
 
 ## Look and feel
 
@@ -705,6 +723,7 @@ src/wallet.js        the account balance: top-up requests, ledger, spending (mon
 src/account.js       customer Account and Balance pages (accountViews.js draws them)
 src/phone.js         Cambodian phone number clean-up
 src/activity.js      the admin activity log
+src/backoffice.js    Refunds, Reports & Analytics and Customer chat (backofficeViews.js draws them)
 scripts/             make-admin, seed and backup commands
 deploy/              server config for going live (Caddy, systemd, .env template)
 DEPLOY.md            step-by-step guide to put the site online
@@ -713,5 +732,7 @@ src/sessionStore.js  keeps logins in the database
 src/mailer.js        sends email through Gmail
 public/style.css     look and feel
 public/theme.js      light / dark button (runs before the page paints)
+public/manifest.webmanifest, icon-192.png, icon-512.png   the installable app
+public/og.png         the picture shown when a shop link is shared
 test/                automated tests
 ```
