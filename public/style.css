@@ -1066,3 +1066,10 @@ tr.row-off td{opacity:.55}
 .copy-row input{flex:1;min-width:0}
 .member-card,.invite-card{margin-bottom:20px}
 #flash form > .btn,#bundles form > .btn{margin-top:10px}
+
+/* Dashboard: Sales / Net profit links above the chart */
+.chart-tabs{display:flex;gap:6px;margin:0 0 10px}
+.chart-tab{padding:5px 14px;border:1px solid var(--line);border-radius:999px;font-size:.85rem;font-weight:600;text-decoration:none;color:inherit}
+.chart-tab.on{background:#c2410c;border-color:#c2410c;color:#fff}
+.chart-profit .bar{background:#15803d}
+.help-list{margin:10px 0;padding-left:18px}

@@ -322,25 +322,38 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     const from = Date.parse(`${day}T00:00:00Z`) - KH; const to = from + 24 * 3600 * 1000;
     const one = (sql, ...a) => db.prepare(sql).get(...a);
     const placed = one('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ? AND created_at < ?', from, to).n;
-    const sales = one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents, COALESCE(SUM(discount_cents), 0) AS off FROM orders
-      WHERE status IN ('paid', 'shipped', 'delivered') AND created_at >= ? AND created_at < ?`, from, to);
+    const PAID = "status IN ('paid', 'shipped', 'delivered')";
+    const sales = one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents, COALESCE(SUM(discount_cents + bundle_cents + loyalty_cents), 0) AS off,
+      COALESCE(SUM(fee_cents), 0) AS fees FROM orders WHERE ${PAID} AND created_at >= ? AND created_at < ?`, from, to);
+    // Net profit, the same rule as the dashboard: product sales - their cost - payment fees - discounts.
+    const gross = one(`SELECT COALESCE(SUM(oi.qty * (oi.unit_price_cents - COALESCE(oi.cost_cents, 0))), 0) AS n FROM order_items oi
+      JOIN orders o ON o.id = oi.order_id WHERE o.${PAID} AND o.created_at >= ? AND o.created_at < ?`, from, to).n;
+    const profit = gross - sales.fees - sales.off;
+    const top = db.prepare(`SELECT oi.name, SUM(oi.qty) AS units FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE o.${PAID} AND o.created_at >= ? AND o.created_at < ? GROUP BY COALESCE(oi.product_id, oi.name) ORDER BY units DESC, oi.name LIMIT 3`).all(from, to);
     const cancelled = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled' AND created_at >= ? AND created_at < ?", from, to).n;
     const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM topup_requests WHERE status = 'approved' AND decided_at >= ? AND decided_at < ?", from, to);
     const signups = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ?', from, to).n;
     const unpaid = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'").n;
     const toCheck = one("SELECT COUNT(*) AS n FROM topup_requests WHERE status = 'pending'").n;
-    const low = one('SELECT COUNT(*) AS n FROM products WHERE active = 1 AND stock <= ?', settings.notifications().threshold).n;
+    const lowRows = db.prepare('SELECT name, stock FROM products WHERE active = 1 AND stock <= ? ORDER BY stock, name').all(settings.notifications().threshold);
+    const low = lowRows.length;
     const rows = [
       ['Orders placed', String(placed)],
       ['Paid orders', `${sales.n} · ${money(sales.cents)}`],
-      ...(sales.off ? [['Coupon discounts', money(sales.off)]] : []),
+      ['Net profit', money(profit)],
+      ...(sales.off ? [['Discounts given', money(sales.off)]] : []),
       ...(cancelled ? [['Cancelled', String(cancelled)]] : []),
       ['Top-ups approved', `${topups.n} · ${money(topups.cents)}`],
       ['New customers', String(signups)],
       ['Waiting now', `${unpaid} unpaid orders · ${toCheck} top-ups to check`],
       ['Low or out of stock', String(low)],
     ];
-    return { day, text: `📊 <b>DAILY SUMMARY · ${BRAND}</b>\n${day}\n\n${rows.map(([k, v]) => `${k}: <b>${html(v)}</b>`).join('\n')}${link('/admin', 'Open the dashboard')}` };
+    const extra = [
+      ...(top.length ? [`\n🏆 <b>Top sellers</b>\n${top.map((r, i) => `${i + 1}. ${html(r.name)} × ${r.units}`).join('\n')}`] : []),
+      ...(low ? [`\n⚠️ <b>Low or out</b>\n${lowRows.slice(0, 5).map((r) => `• ${html(r.name)}: ${r.stock < 1 ? 'OUT' : `${r.stock} left`}`).join('\n')}${low > 5 ? `\n…and ${low - 5} more` : ''}`] : []),
+    ].join('\n');
+    return { day, text: `📊 <b>DAILY SUMMARY · ${BRAND}</b>\n${day}\n\n${rows.map(([k, v]) => `${k}: <b>${html(v)}</b>`).join('\n')}${extra ? `\n${extra}` : ''}${link('/admin', 'Open the dashboard')}` };
   }
   const sendSummary = async (now = Date.now()) => send(summaryText(now).text, 'summary');
   // Once a day, at the chosen hour (Cambodia time) or the first minute after it. Remembered, so a restart never sends it twice.

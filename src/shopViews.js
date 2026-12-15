@@ -637,7 +637,7 @@ const shopViews = {
       </aside>
     </div>`,
 
-  adminDashboard: ({ d, rate }) => {
+  adminDashboard: ({ d, rate, chart: chartKey = 'cents' }) => {
     const { period, stats } = d;
     const lang = getLang() === 'km' ? 'km-KH' : 'en-GB';
     const tz = 'Asia/Phnom_Penh';
@@ -678,7 +678,7 @@ const shopViews = {
     </div>
     <p class="muted-sm compare"><span>${t('Arrows compare with the stretch of time just before this one.')}</span>
       <span>${t('All time: {sales} from {n} orders', { sales: usd(stats.allTime.cents), n: stats.allTime.orders })}</span>
-      <span>${t('Net profit is what products sold for, minus what they cost you, minus payment fees.')}</span></p>
+      <span>${t('Net profit is what products sold for, minus what they cost you, payment fees and discounts.')}</span></p>
 
     <div class="section-head"><h2>${t('Needs attention')}</h2></div>
     <div class="cards">
@@ -725,13 +725,28 @@ const shopViews = {
 
     <div class="split even">
       <section class="card">
-        <div class="shop-head"><h2>${t('Sales over time')}</h2><strong>${usd(total)}</strong></div>
-        <div class="chart${bars.length > 8 ? ' dense' : ''}" role="img" aria-label="${esc(t('Sales over time'))}: ${usd(total)}">
-          ${bars.map((b, i) => `<div class="bar-col" title="${esc(barTitle(b, i))}: ${usd(b.cents)}">
-            <span class="bar-val">${bars.length <= 8 && b.cents ? usd(b.cents).replace(/\.00$/, '') : ''}</span>
-            <div class="bar${b.cents ? '' : ' empty'}" style="height:${b.cents ? Math.max(6, Math.round((b.cents / top) * 100)) : 2}%"></div>
-            <span class="bar-day">${esc(barName(b, i))}</span></div>`).join('')}
-        </div>
+        ${(() => {
+          // Two views of the same bars: Sales and Net profit. A plain radio switch (works without JavaScript).
+          const chart = (key, label) => {
+            const val = (b) => Math.max(0, b[key] || 0);
+            const sum = bars.reduce((n, b) => n + (b[key] || 0), 0);
+            const hi = Math.max(...bars.map(val), 0);
+            return `<div class="chart-view chart-${key}">
+              <div class="shop-head"><h2>${label}</h2><strong>${usd(sum)}</strong></div>
+              <div class="chart${bars.length > 8 ? ' dense' : ''}" role="img" aria-label="${esc(label)}: ${usd(sum)}">
+              ${bars.map((b, i) => `<div class="bar-col" title="${esc(barTitle(b, i))}: ${usd(b[key] || 0)}">
+                <span class="bar-val">${bars.length <= 8 && b[key] ? usd(b[key]).replace(/\.00$/, '') : ''}</span>
+                <div class="bar${val(b) ? '' : ' empty'}" style="height:${val(b) ? Math.max(6, Math.round((val(b) / hi) * 100)) : 2}%"></div>
+                <span class="bar-day">${esc(barName(b, i))}</span></div>`).join('')}
+              </div></div>`;
+          };
+          // Sales or Net profit: two links, so the Dashboard stays a page with no forms.
+          const href = (c) => `/admin?${period.key === '7d' ? '' : `range=${period.key}&`}chart=${c}`.replace(/[?&]chart=cents$/, '').replace(/\?$/, '');
+          return `<p class="chart-tabs" role="group" aria-label="${esc(t('Chart'))}">
+            <a class="chart-tab${chartKey === 'cents' ? ' on' : ''}" href="${href('cents') || '/admin'}"${chartKey === 'cents' ? ' aria-current="true"' : ''}>${t('Sales')}</a>
+            <a class="chart-tab${chartKey === 'profit' ? ' on' : ''}" href="${href('profit')}"${chartKey === 'profit' ? ' aria-current="true"' : ''}>${t('Net profit')}</a></p>
+            ${chartKey === 'profit' ? chart('profit', t('Net profit over time')) : chart('cents', t('Sales over time'))}`;
+        })()}
         <p class="muted-sm">${t('By the day the order was placed. Counts orders that are paid, shipped or delivered.')}</p>
       </section>
 

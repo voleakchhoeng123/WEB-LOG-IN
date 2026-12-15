@@ -182,9 +182,42 @@ ${canBalance ? `    <section class="card inv-card">
   },
 
   // ---------- Digital inventory ----------
+  // ---------- Bulk upload: codes for many products at once ----------
+  bulkUpload: ({ products, csrf, raw = '', errors = [], results = [] }) => `
+    ${crumb('/admin/inventory', t('← Digital Inventory'))}
+    <h1>${t('Bulk upload codes')}</h1>
+    <p class="page-sub">${t('Add links, codes or logins to many products in one go.')}</p>
+    ${results.length ? `<section class="card inv-card"><h2>✅ ${t('Added')}</h2><ul class="mini big">${results.map((r) => `<li><span><a href="/admin/products/${r.id}/items">${esc(r.name)}</a></span>
+      <span>${t('{n} added', { n: r.added })}${r.skipped ? ` · ${t('{n} already there', { n: r.skipped })}` : ''} · ${t('stock {n}', { n: r.stock })}</span></li>`).join('')}</ul></section>` : ''}
+    <section class="card inv-card">
+      ${errorList(errors)}
+      <form method="post" action="/admin/inventory/upload">
+        ${csrfInput(csrf)}
+        <label for="items">${t('One item per line: product, code, and an optional expiry date')}</label>
+        <textarea id="items" name="items" rows="10" required spellcheck="false" autocomplete="off" placeholder="Netflix Premium (1 month), user1@mail.com:pass123&#10;Steam Wallet Code $10, ABCD-EFGH-IJKL, 2026-12-31&#10;12, CODE-0001">${esc(raw)}</textarea>
+        <div class="file-row"><label class="btn ghost small" for="items-file">${t('Choose a CSV or text file')}</label>
+          <input id="items-file" type="file" accept=".csv,.txt,.tsv,text/csv,text/plain,text/tab-separated-values" data-load-into="#items" class="sr">
+          <span class="muted-sm" id="items-file-name"></span></div>
+        <ul class="muted-sm help-list">
+          <li>${t('The product can be its name (as in the list below) or its number.')}</li>
+          <li>${t('From Excel: select the columns and paste them here, or use File → Save As → CSV and choose the file.')}</li>
+          <li>${t('A first line of column titles (product, code, expiry) is skipped. Duplicates are skipped.')}</li>
+          <li>${t('Nothing is added if any line has a problem: fix it and send again.')}</li>
+        </ul>
+        <button class="btn mt-sm">${t('Upload codes')}</button>
+      </form>
+    </section>
+    <section class="card inv-card">
+      <h2>${t('Products that take codes')}</h2>
+      ${products.length ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>${t('Product')}</th><th>${t('Available')}</th></tr></thead>
+        <tbody>${products.map((p) => `<tr><td>${p.id}</td><td>${esc(p.name)}</td><td>${p.stock}</td></tr>`).join('')}</tbody></table></div>`
+        : `<p class="muted-sm">${t('No product is set to deliver from a list yet. Choose "Deliver from a list" on a digital product first.')}</p>`}
+    </section>`,
+
   inventory: ({ rows, filter, counts, recent, soon }) => `
     <h1>${t('Digital Inventory')}</h1>
     <p class="page-sub">${t('All your digital products and how many links, codes or logins are left. Open one to add or manage its items.')}</p>
+    <p><a class="btn small" href="/admin/inventory/upload">⬆ ${t('Bulk upload codes')}</a></p>
     <div class="stats">
       ${statCard(counts.products, t('Digital products'))}
       ${statCard(counts.available, t('Available'))}

@@ -76,14 +76,16 @@ function buildDashboard(db, { range, now = Date.now() } = {}) {
   const signups = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ?', p.from, p.to).n;
   const allTime = one(`SELECT COUNT(*) AS orders, COALESCE(SUM(total_cents), 0) AS cents FROM orders WHERE status IN ${SALES}`);
 
-  // Net profit = what the products sold for, minus what they cost you, minus payment fees. Delivery fees are not counted.
+  // Net profit = what the products sold for, minus what they cost you, minus payment fees, minus the discounts given
+  // (coupons, bundle deals, member discounts). Delivery fees are not counted.
   // Products with no cost entered count as costing nothing, so we say how many of those there are.
   const profitOf = (from, to) => {
     const r = one(`SELECT COALESCE(SUM(oi.qty * (oi.unit_price_cents - COALESCE(oi.cost_cents, 0))), 0) AS gross,
       COUNT(DISTINCT CASE WHEN oi.cost_cents IS NULL THEN COALESCE(oi.product_id, 'n' || oi.name) END) AS nocost
       FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.status IN ${SALES} AND o.created_at >= ? AND o.created_at < ?`, from, to);
-    const fees = one(`SELECT COALESCE(SUM(fee_cents), 0) AS n FROM orders WHERE status IN ${SALES} AND created_at >= ? AND created_at < ?`, from, to).n;
-    return { cents: r.gross - fees, fees, missing: r.nocost };
+    const o = one(`SELECT COALESCE(SUM(fee_cents), 0) AS fees, COALESCE(SUM(discount_cents + bundle_cents + loyalty_cents), 0) AS off
+      FROM orders WHERE status IN ${SALES} AND created_at >= ? AND created_at < ?`, from, to);
+    return { cents: r.gross - o.fees - o.off, fees: o.fees, discounts: o.off, missing: r.nocost };
   };
   const profitNow = profitOf(p.from, p.to);
   const profitBefore = profitOf(p.prevFrom, p.prevTo);
@@ -101,9 +103,12 @@ function buildDashboard(db, { range, now = Date.now() } = {}) {
   };
 
   // ---- sales chart ----
-  for (const r of all(`SELECT created_at, total_cents FROM orders WHERE status IN ${SALES} AND created_at >= ? AND created_at < ?`, p.from, p.to)) {
+  // Each bar has the sales and the net profit (same rule as the Net profit number above).
+  for (const r of all(`SELECT o.created_at, o.total_cents, o.fee_cents + o.discount_cents + o.bundle_cents + o.loyalty_cents AS minus,
+      (SELECT COALESCE(SUM(oi.qty * (oi.unit_price_cents - COALESCE(oi.cost_cents, 0))), 0) FROM order_items oi WHERE oi.order_id = o.id) AS gross
+      FROM orders o WHERE o.status IN ${SALES} AND o.created_at >= ? AND o.created_at < ?`, p.from, p.to)) {
     const bar = p.buckets[Math.floor((r.created_at - p.from) / p.size)];
-    if (bar) bar.cents += r.total_cents;
+    if (bar) { bar.cents += r.total_cents; bar.profit = (bar.profit || 0) + r.gross - r.minus; }
   }
 
   // ---- where the money came from ----

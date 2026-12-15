@@ -600,7 +600,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   app.get('/admin', requireAdmin, (req, res) => {
     if (!can(req.user, 'dashboard')) return res.redirect(firstAllowedPath(req.user)); // this role has no Dashboard: go to its first page
     const data = buildDashboard(db, { range: text(req.query.range) });
-    res.send(render(req, 'Dashboard', sv.adminDashboard({ d: data, rate })));
+    res.send(render(req, 'Dashboard', sv.adminDashboard({ d: data, rate, chart: req.query.chart === 'profit' ? 'profit' : 'cents' })));
   });
 
   // The Orders list: search (order number, name, phone, email, contact, coupon), status, dates, 50 a page.
@@ -993,6 +993,50 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     }
     return p;
   };
+
+  // ---------- Bulk upload: "product, code[, YYYY-MM-DD]" lines for many products at once ----------
+  // Tab-separated lines (pasted from Excel) work too. The product is its number or its name (English or Khmer, any case).
+  const listProducts = () => db.prepare("SELECT id, name, name_km, stock FROM products WHERE delivery_mode = 'items' ORDER BY name").all();
+  function parseBulk(raw) {
+    const products = listProducts();
+    const byName = new Map();
+    for (const p of products) { byName.set(p.name.trim().toLowerCase(), p); if (p.name_km) byName.set(p.name_km.trim().toLowerCase(), p); }
+    const rows = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (rows.length && /^(product|item|name)\s*[,\t]/i.test(rows[0])) rows.shift();
+    if (!rows.length) return { error: 'Please paste at least one item.' };
+    if (rows.length > 5000) return { error: 'Too many lines at once (5000 at most).' };
+    const groups = new Map(); const bad = [];
+    rows.forEach((row, i) => {
+      const parts = (row.includes('\t') ? row.split('\t') : row.split(',')).map((x) => x.trim());
+      const key = parts.shift();
+      if (parts.length > 1 && /^\d{4}-\d{2}-\d{2}$/.test(parts[parts.length - 1])) parts.splice(-2, 2, `${parts[parts.length - 2]}, ${parts[parts.length - 1]}`);
+      const value = parts.join(row.includes('\t') ? ' ' : ',').trim();
+      const p = /^\d{1,9}$/.test(key) ? products.find((x) => x.id === Number(key)) : byName.get(String(key).toLowerCase());
+      if (!p || !value) { bad.push(i + 1); return; }
+      if (!groups.has(p.id)) groups.set(p.id, { p, lines: [] });
+      groups.get(p.id).lines.push(value);
+    });
+    if (bad.length) return { error: 'Line {lines}: the product was not found or the code is missing.', lines: bad.slice(0, 8).join(', ') + (bad.length > 8 ? ' …' : '') };
+    const out = [];
+    for (const { p, lines } of groups.values()) {
+      const parsed = parseItems(lines.join('\n'));
+      if (parsed.error) return { error: parsed.error, product: p.name };
+      out.push({ p, lines: parsed.lines });
+    }
+    return { groups: out };
+  }
+  app.get('/admin/inventory/upload', requireAdmin, (req, res) =>
+    res.send(render(req, t('Bulk upload codes'), av.bulkUpload({ products: listProducts(), csrf: csrfToken(req) }))));
+  app.post('/admin/inventory/upload', requireAdmin, (req, res) => {
+    const raw = String(req.body.items ?? '').slice(0, 2000000);
+    const r = parseBulk(raw);
+    if (r.error) {
+      const msg = t(r.error, { lines: r.lines || '' }) + (r.product ? ` (${r.product})` : '');
+      return res.status(400).send(render(req, t('Bulk upload codes'), av.bulkUpload({ products: listProducts(), csrf: csrfToken(req), raw, errors: [msg] })));
+    }
+    const results = r.groups.map(({ p, lines }) => ({ id: p.id, name: p.name, ...insertItems(q.product.get(p.id), lines, req.user.id) }));
+    res.send(render(req, t('Bulk upload codes'), av.bulkUpload({ products: listProducts(), csrf: csrfToken(req), results })));
+  });
 
   app.get('/admin/products/:id/items', requireAdmin, (req, res) => {
     const p = itemsProduct(req, res);

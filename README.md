@@ -560,6 +560,20 @@ All four are set up in *More → Promotions & Coupons*.
 - Orders keep each saving separately (bundle, member, coupon). They show on the order page, the review step and
   in the Telegram sale alert, and every change on this page is in the Activity Logs.
 
+### Reports and bulk codes
+
+- **Net profit** (Dashboard and the daily report) = what products sold for − what they cost you − payment fees −
+  discounts given (coupons, bundle deals, member discounts).
+- **Sales / Net profit chart:** above the chart on the Dashboard, *Sales* and *Net profit* switch between the
+  two, for whichever period is chosen.
+- **Daily Telegram report** (turned on in *Notifications*): besides orders, sales, top-ups and sign-ups it now
+  has the day's net profit, discounts given, the top 3 sellers and the names of products running low or out.
+- **Bulk upload codes** (*Digital Inventory → ⬆ Bulk upload codes*): add links, codes or logins to many
+  products in one go. One line per item: `product, code` or `product, code, 2026-12-31` (expiry). The product is
+  its name (any case, English or Khmer) or its number. Columns pasted straight from Excel (tabs) work too, as
+  does a CSV file (Excel: *File → Save As → CSV*). A title line is skipped, duplicates are skipped, and if any
+  line has a problem nothing is added, so a half upload cannot happen.
+
 
 ## Look and feel
 
