@@ -3,6 +3,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const session = require('express-session');
 const helmet = require('helmet');
+const compression = require('compression');
 const { rateLimit } = require('express-rate-limit');
 const bcrypt = require('bcryptjs');
 const { openDb } = require('./db');
@@ -92,7 +93,13 @@ function createApp(config = {}) {
     db.prepare('SELECT 1').get();
     res.set('Cache-Control', 'no-store').type('text').send('ok');
   });
-  app.use(express.static(path.join(__dirname, '..', 'public')));
+  // Style, scripts and icons are sent compressed (about 5 times smaller on phone data). Pages are not:
+  // they carry security tokens, and compressing those over https can leak them (the BREACH attack).
+  app.use(compression({ filter: (req, res) => /\.(css|js|svg|webmanifest)$/.test(req.path) && compression.filter(req, res) }));
+  // Files linked with ?v=<fingerprint> (see asset() in views.js) never change under that address, so phones keep them for a year.
+  app.use(express.static(path.join(__dirname, '..', 'public'), {
+    setHeaders: (res) => { if (res.req.query.v) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); },
+  }));
   app.use(session({
     name: 'sid',
     secret: cfg.sessionSecret,

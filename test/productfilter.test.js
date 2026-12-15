@@ -241,5 +241,5 @@ test('the filters apply as soon as a menu changes (a small script; the Filter bu
   const html = (await (await admin()).req('/admin/products')).html;
   assert.match(html, /<button class="btn small">Filter<\/button>/); // works with scripts off
   assert.match(html, /<div class="filter-actions">\s*<button class="btn small">Filter<\/button>/);
-  assert.match(html, /<script src="\/app\.js" defer><\/script>/);
+  assert.match(html, /<script src="\/app\.js\?v=[0-9a-f]{10}" defer><\/script>/);
 });

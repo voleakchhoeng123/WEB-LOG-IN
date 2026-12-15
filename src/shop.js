@@ -1,7 +1,7 @@
 // Shop routes: catalog, cart, checkout, orders and the admin pages.
 const { esc, views } = require('./views');
 const { usd, khr, parseUsd } = require('./money');
-const { t, productNames } = require('./i18n');
+const { t, productNames, localDescription } = require('./i18n');
 const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_ORDER, PAYMENT_LABEL, PRODUCT_TYPES, DELIVERY_MODES, productTypeKey, TYPE_SQL } = require('./shopData');
 const { shopViews: sv, orderNo, MAX_QTY } = require('./shopViews');
 const { buildDashboard, SALES } = require('./dashboard');
@@ -71,6 +71,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     categoryClear: db.prepare('UPDATE products SET category_id = NULL WHERE category_id = ?'),
     categoryCount: db.prepare('SELECT COUNT(*) AS n FROM products WHERE category_id = ?'),
     // Dashboard summary
+    setDescriptionKm: db.prepare('UPDATE products SET description_km = ? WHERE id = ?'),
     insertProduct: db.prepare(`INSERT INTO products (name, name_km, description, price_cents, stock, image_url, active, is_digital, product_type, delivery_mode, category_id, cost_cents, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     updateProduct: db.prepare(`UPDATE products SET name = ?, name_km = ?, description = ?, price_cents = ?,
@@ -340,7 +341,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const reviews = { summary: extras.summary(p.id), list: extras.reviewsOf(p.id), mine: me ? extras.myReview(me, p.id) : null, canReview: me ? extras.bought(me, p.id) : false };
     // Link preview: the product's photo, its price now (a flash sale included) and the start of its description.
     const price = livePrice(p);
-    const about = p.description.replace(/\s+/g, ' ').trim();
+    const about = localDescription(p).replace(/\s+/g, ' ').trim();
     const share = { type: 'product', image: imageOf(p) || undefined, price: (price / 100).toFixed(2),
       title: `${productNames(p).main} · ${usd(price)}`,
       description: [p.stock < 1 ? t('Out of stock') : '', about.length > 200 ? `${about.slice(0, 197)}…` : about].filter(Boolean).join(' · ') || undefined };
@@ -758,7 +759,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
   // after that it is changed in one place only: the dashboard.
   function readProduct(body, { isNew }) {
     const values = {
-      name: text(body.name), name_km: text(body.name_km), description: text(body.description),
+      name: text(body.name), name_km: text(body.name_km), description: text(body.description), description_km: text(body.description_km),
       price: text(body.price), stock: text(body.stock), image_url: text(body.image_url),
       active: body.active === '1', type: text(body.type), delivery: text(body.delivery), cost: text(body.cost),
     };
@@ -766,6 +767,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     if (!values.name || values.name.length > 120) errors.push('Please enter a product name (up to 120 characters).');
     if (values.name_km.length > 120) errors.push('The Khmer name is too long.');
     if (values.description.length > 1000) errors.push('The description is too long (1000 characters at most).');
+    if (values.description_km.length > 1000) errors.push('The Khmer description is too long (1000 characters at most).');
     const cents = parseUsd(values.price);
     if (cents === null) errors.push('Price must be a number like 12.50.');
     // What the product costs you (optional). If an edit form does not send it at all, the saved cost is kept.
@@ -811,6 +813,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     }
     const { lastInsertRowid } = q.insertProduct.run(values.name, values.name_km || null, values.description, cents,
       mode === 'items' ? 0 : Number(values.stock), values.image_url || null, values.active ? 1 : 0, ...typeColumns(type), mode, category, cost, Date.now());
+    q.setDescriptionKm.run(values.description_km || null, Number(lastInsertRowid));
     if (req.file?.size) photos.save(Number(lastInsertRowid), req.file);
     activity.log(req.user.id, 'product.created', { name: values.name });
     if (mode === 'items') {
@@ -900,7 +903,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     const p = toId(req.params.id) && q.product.get(toId(req.params.id));
     if (!p) return notFound(req, res);
     res.send(render(req, 'Edit product', sv.adminProductForm({ csrf: csrfToken(req), id: p.id, photo: p.photo_at ? imageOf(p) : '', values: {
-      name: p.name, name_km: p.name_km || '', description: p.description, price: (p.price_cents / 100).toFixed(2),
+      name: p.name, name_km: p.name_km || '', description: p.description, description_km: p.description_km || '', price: (p.price_cents / 100).toFixed(2),
       stock: p.stock, image_url: p.image_url || '', active: !!p.active, type: productTypeKey(p), delivery: p.delivery_mode,
       category_id: p.category_id ?? '', cost: p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2) }, categories: q.categoriesAll.all() })));
   });
@@ -922,6 +925,7 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
       q.updateProduct.run(values.name, values.name_km || null, values.description, cents,
         values.image_url || null, values.active ? 1 : 0, ...typeColumns(type), mode, categoryGiven ? category : p.category_id,
         costGiven ? cost : p.cost_cents, p.id);
+      if (req.body.description_km !== undefined) q.setDescriptionKm.run(values.description_km || null, p.id); // an older form without the box keeps it
       if (mode === 'items' && p.delivery_mode !== 'items') { // switching to a list: the stock becomes the number of items in it
         q.syncStock.run(p.id);
         const now = q.product.get(p.id).stock;

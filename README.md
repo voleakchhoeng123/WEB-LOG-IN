@@ -628,6 +628,10 @@ When a shop link is shared, the app shows a preview card instead of a bare link:
   as a centred bar.
 - **Light / dark mode**: the sun/moon button in the top bar switches it. The choice is remembered in
   the browser; until then the site follows the device's setting.
+- **Fast on phone data**: the style and script files are sent compressed (the style is about 21 KB
+  instead of 85 KB) and linked with a fingerprint (`/style.css?v=…`), so phones keep them for a year and
+  still get a changed file at once. Pages themselves are not compressed, because they carry security
+  tokens. Restart the shop after changing `public/style.css` or `public/app.js` so the new fingerprint is used.
 
 ## English and Khmer (ភាសាខ្មែរ)
 
@@ -638,6 +642,8 @@ time, the site follows the visitor's browser language.
   including the 25 province names, order statuses and payment methods.
 - On Khmer pages the product's **Khmer name** is shown first (and the English name under it), and the
   other way round on English pages. Add the Khmer name when you create a product.
+- A product can also have a **Description in Khmer** (in the product form). Khmer pages and Khmer link
+  previews show it; left empty, they show the English description.
 - Prices stay in US dollars with riel beside them, written with ordinary digits (`$6.50 ≈ 26,700៛`).
 - The password-reset email is sent in the language the visitor was using.
 - Translations live in `src/km.js`. A test fails if any English text in the code is missing a Khmer

@@ -39,4 +39,7 @@ function productNames(p) {
 // Name of a category (or anything with name / name_km): Khmer pages prefer the Khmer name when there is one.
 const localName = (row) => (getLang() === 'km' && row.name_km ? row.name_km : row.name);
 
-module.exports = { t, getLang, detect, runWith, productNames, localName, LANGS };
+// A product's description: Khmer pages show the Khmer one when there is one.
+const localDescription = (p) => (getLang() === 'km' && p.description_km && p.description_km.trim() ? p.description_km : p.description || '');
+
+module.exports = { t, getLang, detect, runWith, productNames, localName, localDescription, LANGS };

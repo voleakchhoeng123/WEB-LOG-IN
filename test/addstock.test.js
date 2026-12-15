@@ -284,7 +284,7 @@ test('the product form is wired so only the relevant stock field is shown', asyn
   for (const id of ['type', 'delivery', 'delivery-field', 'stock-number', 'stock-list']) assert.match(form, new RegExp(`id="${id}"`), id);
   assert.match(form, /<div id="stock-number">[\s\S]*name="stock"/);
   assert.match(form, /<div class="field" id="stock-list">[\s\S]*name="items"/);
-  assert.match(form, /<script src="\/app\.js" defer><\/script>/);
+  assert.match(form, /<script src="\/app\.js\?v=[0-9a-f]{10}" defer><\/script>/);
 
   // the script that does the showing/hiding (no inline scripts are allowed by the site's security policy)
   const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');

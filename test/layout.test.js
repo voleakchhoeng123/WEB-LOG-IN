@@ -103,7 +103,7 @@ test('the menu is translated into Khmer', async () => {
 test('light/dark button and its script are on every page', async () => {
   for (const p of ['/', '/shop', '/login']) {
     const { html } = await get(p);
-    assert.match(html, /<script src="\/theme\.js"><\/script>/, p); // in <head>, not deferred, so there is no flash
+    assert.match(html, /<script src="\/theme\.js\?v=[0-9a-f]{10}"><\/script>/, p); // in <head>, not deferred, so there is no flash
     assert.match(html, /<button type="button" class="theme-toggle"/, p);
   }
   const js = await get('/theme.js');
@@ -117,4 +117,16 @@ test('stylesheet supports a manual dark and light choice', async () => {
   const css = (await get('/style.css')).html;
   assert.match(css, /:root\[data-theme="dark"\]/);
   assert.match(css, /:root:not\(\[data-theme="light"\]\)/);
+});
+
+test('style and scripts are linked by fingerprint, kept by browsers for a year, and sent compressed', async () => {
+  const html = (await get('/')).html;
+  const css = html.match(/href="(\/style\.css\?v=[0-9a-f]{10})"/)[1];
+  const r = await fetch(`${base}${css}`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('cache-control'), /max-age=31536000, immutable/);
+  assert.equal(r.headers.get('content-encoding'), 'gzip');
+  // a plain address is still checked every time, and pages themselves are never compressed (they carry security tokens)
+  assert.match((await fetch(`${base}/style.css`)).headers.get('cache-control'), /max-age=0/);
+  assert.equal((await fetch(`${base}/`, { headers: { 'accept-encoding': 'gzip' } })).headers.get('content-encoding'), null);
 });

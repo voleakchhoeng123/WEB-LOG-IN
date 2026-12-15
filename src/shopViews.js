@@ -1,7 +1,7 @@
 // HTML for the shop. Every value is escaped with esc() before it goes in the page.
 // Fixed text goes through t() so it can appear in English or Khmer.
 const { esc, field, errorList, ICONS, backButton, proofForm, proofShot, qrBox, pager } = require('./views');
-const { t, getLang, productNames, localName } = require('./i18n');
+const { t, getLang, productNames, localName, localDescription } = require('./i18n');
 const { usd, khr } = require('./money');
 const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_LABEL, PRODUCT_TYPES, TYPE_LABEL, TYPE_FORM_LABEL, productTypeKey,
   STOCK_FILTER_LABEL, STATUS_FILTER_LABEL, DELIVERY_FILTER_LABEL, RANGE_LABEL } = require('./shopData');
@@ -386,7 +386,7 @@ const shopViews = {
         ${reviews.summary.count ? `<a class="rating-link" href="#reviews">${ratingLine(reviews.summary)}</a>` : ''}
         ${digitalTag(p)}${p.is_digital ? `<p class="muted-sm">${t('Digital product: nothing is shipped. Your code or link is sent to you after payment.')}</p>` : ''}
         ${livePriceLine(p, rate, 'price-line big')}
-        ${p.description ? `<p>${esc(p.description).replace(/\n/g, '<br>')}</p>` : ''}
+        ${localDescription(p) ? `<p>${esc(localDescription(p)).replace(/\n/g, '<br>')}</p>` : ''}
         ${stockNote(p)}
         ${p.stock > 0 ? `
         <form method="post" action="/cart/add">
@@ -1032,6 +1032,8 @@ const shopViews = {
           <p class="muted-sm">${t('For digital types only. After saving, you add the links or codes (one per line). Each customer who pays gets their own, and you never type it again.')}</p>
         </div>
         ${textarea('description', 'Description', values.description, 'maxlength="1000"')}
+        ${textarea('description_km', 'Description in Khmer (optional)', values.description_km, 'maxlength="1000" lang="km"')}
+        <p class="muted-sm">${t('Shown to customers who use the shop in Khmer. Leave it empty to show the English one.')}</p>
         ${field('price', 'Price in US dollars', 'text', values.price, 'required inputmode="decimal" placeholder="12.50"')}
         ${field('cost', 'Your cost per item in US dollars (optional)', 'text', values.cost, 'inputmode="decimal" placeholder="8.00" maxlength="9"')}
         <p class="muted-sm">${t('Used to work out your net profit. Only you see it.')}</p>

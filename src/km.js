@@ -1525,4 +1525,7 @@ module.exports = {
   '1 sold product has no cost set': 'ផលិតផលដែលបានលក់ ១ មិនទាន់មានថ្លៃដើម',
   'You already have a QR code waiting. Pay it, or cancel it to make a new one.': 'អ្នកមាន QR មួយកំពុងរង់ចាំរួចហើយ។ សូមបង់វា ឬបោះបង់វាដើម្បីបង្កើតថ្មី។',
   'Go to my QR code': 'ទៅកាន់ QR របស់ខ្ញុំ',
+  'Description in Khmer (optional)': 'ការពិពណ៌នាជាភាសាខ្មែរ (ស្រេចចិត្ត)',
+  'Shown to customers who use the shop in Khmer. Leave it empty to show the English one.': 'បង្ហាញដល់អតិថិជនដែលប្រើហាងជាភាសាខ្មែរ។ ទុកឱ្យទទេ ដើម្បីបង្ហាញការពិពណ៌នាជាភាសាអង់គ្លេស។',
+  'The Khmer description is too long (1000 characters at most).': 'ការពិពណ៌នាជាភាសាខ្មែរវែងពេក (យ៉ាងច្រើន ១០០០ តួអក្សរ)។',
 };

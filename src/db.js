@@ -369,6 +369,7 @@ function openDb(file) {
     ['users', 'referral_code', 'TEXT'],                               // their own invite code (made the first time it is shown)
     ['users', 'referred_by', 'INTEGER'],                              // who invited them
     ['users', 'referral_paid_at', 'INTEGER'],                         // when the invite reward was given (once, after their first paid order)
+    ['products', 'description_km', 'TEXT'],                           // optional Khmer description (Khmer pages show it instead)
   ]) {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);

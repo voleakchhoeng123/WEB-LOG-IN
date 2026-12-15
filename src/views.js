@@ -3,6 +3,19 @@
 const { t, getLang } = require('./i18n');
 
 const BRAND = 'SELLING KH';
+// A link to a file in public/ with a short fingerprint of its content, so an updated file gets a new address
+// (browsers can keep each version for a long time and still see changes at once). Worked out once per file.
+const fs = require('node:fs');
+const nodePath = require('node:path');
+const assetVersions = new Map();
+const asset = (p) => {
+  if (!assetVersions.has(p)) {
+    let v = '';
+    try { v = require('node:crypto').createHash('sha1').update(fs.readFileSync(nodePath.join(__dirname, '..', 'public', p))).digest('hex').slice(0, 10); } catch { /* missing file: plain link */ }
+    assetVersions.set(p, v ? `${p}?v=${v}` : p);
+  }
+  return assetVersions.get(p);
+};
 const { usd: usdText } = require('./money');
 const whenText = (ms) => new Date(ms).toLocaleString(getLang() === 'km' ? 'km-KH-u-nu-latn' : 'en-GB',
   { timeZone: 'Asia/Phnom_Penh', dateStyle: 'medium', timeStyle: 'short' });
@@ -104,9 +117,9 @@ function layout({ title, body, user, flash, cartCount = 0, path = '/', meta = nu
   <meta name="theme-color" content="#0a0a0c" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-title" content="SELLING KH">
   <meta name="color-scheme" content="light dark">${shareTags(meta, lang)}
-  <link rel="stylesheet" href="/style.css">
-  <script src="/theme.js"></script>
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="${asset('/style.css')}">
+  <script src="${asset('/theme.js')}"></script>
+  <script src="${asset('/app.js')}" defer></script>
 </head>
 <body>
   <header class="top">

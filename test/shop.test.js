@@ -249,3 +249,22 @@ test('product names are HTML-escaped', async () => {
   assert.doesNotMatch(html, /<script>alert/);
   assert.match(html, /&lt;script&gt;/);
 });
+
+test('a product can have a Khmer description: Khmer pages show it, English pages and empty ones fall back to English', async () => {
+  const { b } = await newAdmin();
+  const form = (await b.req('/admin/products/new')).html;
+  assert.match(form, /name="description_km"/);
+  assert.equal((await b.submit('/admin/products/new', '/admin/products', { name: 'Desc Test', description: 'English words', description_km: 'ពាក្យខ្មែរ', price: '2', stock: '3', active: '1' })).status, 302);
+  const id = db.prepare("SELECT id FROM products WHERE name = 'Desc Test'").get().id;
+  assert.equal(db.prepare('SELECT description_km FROM products WHERE id = ?').get(id).description_km, 'ពាក្យខ្មែរ');
+  const en = browser(); const km = browser(); await km.req('/lang/km?next=/');
+  assert.match((await en.req(`/shop/${id}`)).html, /English words/);
+  const khPage = (await km.req(`/shop/${id}`)).html;
+  assert.match(khPage, /ពាក្យខ្មែរ/); assert.doesNotMatch(khPage, /English words/);
+  assert.match((await b.req(`/admin/products/${id}/edit`)).html, /ពាក្យខ្មែរ<\/textarea>/);
+  // emptied: Khmer pages show the English one again
+  assert.equal((await b.submit(`/admin/products/${id}/edit`, `/admin/products/${id}`, { name: 'Desc Test', description: 'English words', description_km: '', price: '2', active: '1' })).status, 302);
+  assert.match((await km.req(`/shop/${id}`)).html, /English words/);
+  const long = await b.submit(`/admin/products/${id}/edit`, `/admin/products/${id}`, { name: 'Desc Test', description: 'x', description_km: 'ក'.repeat(1001), price: '2', active: '1' });
+  assert.equal(long.status, 400); assert.match(long.html, /Khmer description is too long/);
+});
