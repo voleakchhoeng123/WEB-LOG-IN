@@ -321,39 +321,66 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     const day = dayOf(now);
     const from = Date.parse(`${day}T00:00:00Z`) - KH; const to = from + 24 * 3600 * 1000;
     const one = (sql, ...a) => db.prepare(sql).get(...a);
-    const placed = one('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ? AND created_at < ?', from, to).n;
     const PAID = "status IN ('paid', 'shipped', 'delivered')";
-    const sales = one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents, COALESCE(SUM(discount_cents + bundle_cents + loyalty_cents), 0) AS off,
-      COALESCE(SUM(fee_cents), 0) AS fees FROM orders WHERE ${PAID} AND created_at >= ? AND created_at < ?`, from, to);
+    const at = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: 'Asia/Phnom_Penh', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+    const ago = (ms) => { const d = Math.floor((now - ms) / 86400000); return d < 1 ? 'today' : d === 1 ? '1 day ago' : `${d} days ago`; };
+    const salesOf = (f, t2) => one(`SELECT COUNT(*) AS n, COALESCE(SUM(total_cents), 0) AS cents, COALESCE(SUM(discount_cents + bundle_cents + loyalty_cents), 0) AS off,
+      COALESCE(SUM(fee_cents), 0) AS fees FROM orders WHERE ${PAID} AND created_at >= ? AND created_at < ?`, f, t2);
+    const placed = one('SELECT COUNT(*) AS n FROM orders WHERE created_at >= ? AND created_at < ?', from, to).n;
+    const sales = salesOf(from, to);
+    const before = salesOf(from - 86400000, from);
     // Net profit, the same rule as the dashboard: product sales - their cost - payment fees - discounts.
     const gross = one(`SELECT COALESCE(SUM(oi.qty * (oi.unit_price_cents - COALESCE(oi.cost_cents, 0))), 0) AS n FROM order_items oi
       JOIN orders o ON o.id = oi.order_id WHERE o.${PAID} AND o.created_at >= ? AND o.created_at < ?`, from, to).n;
     const profit = gross - sales.fees - sales.off;
-    const top = db.prepare(`SELECT oi.name, SUM(oi.qty) AS units FROM order_items oi JOIN orders o ON o.id = oi.order_id
+    const top = db.prepare(`SELECT oi.name, SUM(oi.qty) AS units, SUM(oi.qty * oi.unit_price_cents) AS cents FROM order_items oi JOIN orders o ON o.id = oi.order_id
       WHERE o.${PAID} AND o.created_at >= ? AND o.created_at < ? GROUP BY COALESCE(oi.product_id, oi.name) ORDER BY units DESC, oi.name LIMIT 3`).all(from, to);
     const cancelled = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'cancelled' AND created_at >= ? AND created_at < ?", from, to).n;
+    const lastOrder = one('SELECT MAX(created_at) AS t FROM orders').t;
     const topups = one("SELECT COUNT(*) AS n, COALESCE(SUM(amount_cents), 0) AS cents FROM topup_requests WHERE status = 'approved' AND decided_at >= ? AND decided_at < ?", from, to);
+    const lastTopup = one("SELECT MAX(decided_at) AS t FROM topup_requests WHERE status = 'approved'").t;
     const signups = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0 AND created_at >= ? AND created_at < ?', from, to).n;
+    const customers = one('SELECT COUNT(*) AS n FROM users WHERE is_admin = 0').n;
     const unpaid = one("SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'").n;
     const toCheck = one("SELECT COUNT(*) AS n FROM topup_requests WHERE status = 'pending'").n;
-    const lowRows = db.prepare('SELECT name, stock FROM products WHERE active = 1 AND stock <= ? ORDER BY stock, name').all(settings.notifications().threshold);
-    const low = lowRows.length;
-    const rows = [
-      ['Orders placed', String(placed)],
-      ['Paid orders', `${sales.n} · ${money(sales.cents)}`],
-      ['Net profit', money(profit)],
-      ...(sales.off ? [['Discounts given', money(sales.off)]] : []),
-      ...(cancelled ? [['Cancelled', String(cancelled)]] : []),
-      ['Top-ups approved', `${topups.n} · ${money(topups.cents)}`],
-      ['New customers', String(signups)],
-      ['Waiting now', `${unpaid} unpaid orders · ${toCheck} top-ups to check`],
-      ['Low or out of stock', String(low)],
+    const toSend = require('./dashboard').waitingOrders(db, { now }).count;
+    const threshold = settings.notifications().threshold;
+    const lowRows = db.prepare('SELECT name, stock FROM products WHERE active = 1 AND stock <= ? ORDER BY stock, name').all(threshold);
+    const out = lowRows.filter((r) => r.stock < 1); const few = lowRows.filter((r) => r.stock >= 1);
+    const onSale = one('SELECT COUNT(*) AS n FROM products WHERE active = 1').n;
+
+    const B = (v) => `<b>${html(v)}</b>`;
+    const list = (rows, fmt, max = 25) => rows.slice(0, max).map(fmt).join('\n') + (rows.length > max ? `\n…and ${rows.length - max} more` : '');
+    const vs = sales.cents === before.cents ? 'same as yesterday' : `yesterday ${money(before.cents)}`;
+    const parts = [
+      `📊 <b>DAILY SUMMARY · ${BRAND}</b>\n${new Date(from + KH).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`,
+      ['🛒 <b>Sales</b>',
+        `Orders placed: ${B(placed)}`,
+        `Paid orders: ${B(`${sales.n} · ${money(sales.cents)}`)} (${vs})`,
+        `Net profit: ${B(money(profit))}`,
+        ...(sales.off ? [`Discounts given: ${B(money(sales.off))}`] : []),
+        ...(cancelled ? [`Cancelled: ${B(cancelled)}`] : []),
+        ...(!placed && lastOrder ? [`Last order: ${html(at(lastOrder))} (${ago(lastOrder)})`] : []),
+      ].join('\n'),
+      ...(top.length ? [`🏆 <b>Top sellers</b>\n${top.map((r, i) => `${i + 1}. ${html(r.name)} × ${r.units} · ${money(r.cents)}`).join('\n')}`] : []),
+      ['💰 <b>Top-ups</b>',
+        `Top-ups approved: ${B(`${topups.n} · ${money(topups.cents)}`)}`,
+        ...(!topups.n && lastTopup ? [`Last top-up: ${html(at(lastTopup))} (${ago(lastTopup)})`] : []),
+      ].join('\n'),
+      `👥 <b>Customers</b>\nNew customers: ${B(signups)}\nTotal customers: ${B(customers)}`,
+      ['⏳ <b>Waiting for you</b>',
+        `Unpaid orders: ${B(unpaid)}`,
+        `Paid, to send or ship: ${B(toSend)}`,
+        `Top-ups to check: ${B(toCheck)}`,
+      ].join('\n'),
+      [`📦 <b>Stock</b> (${onSale} products on sale)`,
+        `Low or out of stock: ${B(lowRows.length)}${lowRows.length ? ` (${out.length} out · ${few.length} low)` : ''}`,
+        ...(out.length ? [`\n❌ <b>Out of stock (${out.length})</b>\n${list(out, (r) => `• ${html(r.name)}`)}`] : []),
+        ...(few.length ? [`\n⚠️ <b>Running low (${few.length}, alert at ${threshold} or less)</b>\n${list(few, (r) => `• ${html(r.name)}: ${r.stock} left`)}`] : []),
+        ...(!lowRows.length ? ['✅ Everything is well stocked.'] : []),
+      ].join('\n'),
     ];
-    const extra = [
-      ...(top.length ? [`\n🏆 <b>Top sellers</b>\n${top.map((r, i) => `${i + 1}. ${html(r.name)} × ${r.units}`).join('\n')}`] : []),
-      ...(low ? [`\n⚠️ <b>Low or out</b>\n${lowRows.slice(0, 5).map((r) => `• ${html(r.name)}: ${r.stock < 1 ? 'OUT' : `${r.stock} left`}`).join('\n')}${low > 5 ? `\n…and ${low - 5} more` : ''}`] : []),
-    ].join('\n');
-    return { day, text: `📊 <b>DAILY SUMMARY · ${BRAND}</b>\n${day}\n\n${rows.map(([k, v]) => `${k}: <b>${html(v)}</b>`).join('\n')}${extra ? `\n${extra}` : ''}${link('/admin', 'Open the dashboard')}` };
+    return { day, text: `${parts.join('\n\n')}${link('/admin', 'Open the dashboard')}` };
   }
   const sendSummary = async (now = Date.now()) => send(summaryText(now).text, 'summary');
   // Once a day, at the chosen hour (Cambodia time) or the first minute after it. Remembered, so a restart never sends it twice.

@@ -566,8 +566,10 @@ All four are set up in *More → Promotions & Coupons*.
   discounts given (coupons, bundle deals, member discounts).
 - **Sales / Net profit chart:** above the chart on the Dashboard, *Sales* and *Net profit* switch between the
   two, for whichever period is chosen.
-- **Daily Telegram report** (turned on in *Notifications*): besides orders, sales, top-ups and sign-ups it now
-  has the day's net profit, discounts given, the top 3 sellers and the names of products running low or out.
+- **Daily Telegram report** (turned on in *Notifications*), in sections: **Sales** (orders, paid orders compared
+  with yesterday, net profit, discounts, and the last order's time on a quiet day), **Top sellers**, **Top-ups**
+  (and the last one's time), **Customers** (new today and total), **Waiting for you** (unpaid, to send or ship,
+  top-ups to check) and **Stock**: every product that is out, and every one running low with how many are left.
 - **Bulk upload codes** (*Digital Inventory → ⬆ Bulk upload codes*): add links, codes or logins to many
   products in one go. One line per item: `product, code` or `product, code, 2026-12-31` (expiry). The product is
   its name (any case, English or Khmer) or its number. Columns pasted straight from Excel (tabs) work too, as

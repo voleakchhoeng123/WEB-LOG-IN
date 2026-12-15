@@ -69,7 +69,9 @@ test('the daily Telegram summary has net profit, the top sellers and what is run
   assert.match(text, /Net profit: <b>4\.50 USD<\/b>/);
   assert.match(text, /Discounts given: <b>3\.00 USD<\/b>/);
   assert.match(text, /Top sellers<\/b>\n1\. Gift card × 2/);
-  assert.match(text, /Low or out<\/b>\n• Netflix: OUT/);
+  assert.match(text, /Out of stock \(1\)<\/b>\n• Netflix/);
+  assert.match(text, /Total customers: <b>1<\/b>/);
+  assert.match(text, /Paid, to send or ship: <b>\d+<\/b>/);
 });
 
 test('bulk upload: codes for several products at once, by name, number or Excel paste; a bad line adds nothing', async () => {
