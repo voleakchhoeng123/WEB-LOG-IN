@@ -75,6 +75,7 @@ function createTgActions({ db, notifier, wallet, notices, activity, tx, log = ()
     const req = result.request;
     if (act === 'ok') {
       notices.add(req.user_id, 'topup.approved', req.id, { cents: req.amount_cents + bonus });
+      notifier.queue('topupdone', req.id, { via: 'telegram', by: who }); notifier.scan(); // "✅ Top-up successful"
       activity.log(admin.id, 'topup.approved_tg', { email: r.email, amount: usd(r.amount_cents) + (result.bonus ? ` (+${usd(result.bonus)} bonus)` : ''), who });
       await doneButton(cq, id, `✅ Approved by ${who} · balance ${usd(result.balance)}`.slice(0, 60));
       return answer(cq, `Approved. ${r.email} now has ${usd(result.balance)}.`);

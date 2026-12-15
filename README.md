@@ -434,7 +434,13 @@ Tickets, Reports & Analytics, Notifications, Staff & Permissions, Settings.
   (it writes a new `.db` file and never touches the live one). Without the passphrase a locked backup cannot be opened.
 - **Top-up messages on Telegram** show who asked (name, email, phone and contact if given), the reference they typed,
   the method, any bonus, their balance before and after approval, whether it is their first top-up and whether a
-  screenshot was uploaded. Keep the Telegram chat private: these are customer details.
+  screenshot was uploaded. Keep the Telegram chat private: these are customer details. Every top-up is told straight
+  away, Bakong KHQR ones included ("waiting for the customer to scan"); a second message follows when Bakong confirms it.
+- **Sale and success messages**: every purchase is told with who bought (name, email, phone/contact), the products and
+  prices, any coupon, how it was paid and what is left to do ("codes / links were sent automatically", "you need to send
+  …" or "ship it to …"). Paid purchases (from the balance, or KHQR confirmed by Bakong) are headed ✅ SALE, unpaid ones
+  🛒 New order. Every finished top-up sends "✅ Top-up #… successful" with the new balance and how it was confirmed
+  (Bakong, the website, or Telegram). Codes, links and delivery addresses never go to Telegram.
 - **Fully automatic payments** come from Bakong KHQR (it needs the shop's own Bakong account ID and BAKONG_TOKEN).
   At checkout and on the top-up form KHQR is listed first, pre-selected and marked "Instant"; bank transfers are marked
   "the shop confirms it". With KHQR chosen, the top-up form only asks for an amount ("Get my QR code"); the reference and

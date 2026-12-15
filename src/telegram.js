@@ -17,7 +17,9 @@ const QUEUE_TTL = 24 * 60 * 60 * 1000;
 const MAX_MESSAGE = 3800;            // Telegram refuses messages over 4096 characters
 const MAX_LINES = 8;                 // products listed per order
 const DEFAULT_THRESHOLD = 5;
-const RETRY_AFTER = 5 * 60 * 1000;   // after a failed send, wait this long before trying again
+const RETRY_FIRST = 30 * 1000;       // after a failed send, try again in 30 s, then 1, 2, 4 minutes ...
+const RETRY_MAX = 5 * 60 * 1000;     // ... never waiting more than 5 minutes
+const SEND_TIMEOUT = 20000;          // a slow connection to Telegram gets 20 s before a send counts as failed
 
 // Telegram buttons need an address on the internet: not localhost, not a bare IP address.
 const isPublicUrl = (u) => {
@@ -37,6 +39,8 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
 
   let last = null;        // { kind, ok, error, at } for the Notifications page
   let retryAt = 0;
+  let failures = 0;
+  const backoff = () => { failures += 1; retryAt = Date.now() + Math.min(RETRY_MAX, RETRY_FIRST * 2 ** (failures - 1)); };
   let running = false; let again = false;
   let timer = null;
 
@@ -71,7 +75,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       const res = await fetch(`${apiBase}/bot${token}/sendMessage`, {
         method: 'POST', headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(markup && { reply_markup: markup }) }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(SEND_TIMEOUT),
       });
       const body = await res.json().catch(() => ({}));
       result = res.ok && body.ok ? { ok: true } : { ok: false, error: clean(body.description || `Telegram answered ${res.status}`) };
@@ -79,7 +83,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       result = { ok: false, error: clean(err.name === 'TimeoutError' ? 'Telegram did not answer in time.' : `Could not reach Telegram (${err.cause?.code || err.message})`) };
     }
     last = { kind, ok: result.ok, error: result.error || '', at: Date.now() };
-    if (result.ok) retryAt = 0; // a working Telegram clears any waiting period after an earlier failure
+    if (result.ok) { retryAt = 0; failures = 0; } // a working Telegram clears any waiting period after an earlier failure
     if (!result.ok) log(`Telegram message failed: ${result.error}`);
     return result;
   }
@@ -141,12 +145,20 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       return { single: true, kind: 'topup', markup: topupButtons(r.id),
         text: `📎 <b>Screenshot for top-up request #${r.id}</b> (${usd(r.amount_cents)}). Check it, then approve.${link('/admin/payments', 'Open Payments')}` };
     }
-    if (row.kind === 'topuppaid' || row.kind === 'topupproblem') {
+    if (row.kind === 'topupproblem') {
       const r = db.prepare('SELECT * FROM topup_requests WHERE id = ?').get(row.ref_id);
       if (!r) return null;
-      return row.kind === 'topuppaid'
-        ? `✅ <b>Top-up #${r.id}</b> (${usd(r.amount_cents)}) was paid by KHQR. Bakong confirmed it and the balance is credited.`
-        : `⚠️ <b>Check the KHQR payment for top-up #${r.id}</b> (${usd(r.amount_cents)}): ${html(why())} It was not credited.${link('/admin/payments#topups', 'Open Payments')}`;
+      return `⚠️ <b>Check the KHQR payment for top-up #${r.id}</b> (${usd(r.amount_cents)}): ${html(why())} It was not credited.${link('/admin/payments#topups', 'Open Payments')}`;
+    }
+    // A finished top-up, however it was confirmed: Bakong (topuppaid), the Payments page or a Telegram button (topupdone).
+    if (row.kind === 'topuppaid' || row.kind === 'topupdone') {
+      const r = db.prepare(`SELECT r.*, u.name, u.email, u.balance_cents FROM topup_requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?`).get(row.ref_id);
+      if (!r || r.status !== 'approved') return null;
+      let d = {}; try { d = JSON.parse(row.detail || '{}'); } catch { /* keep empty */ }
+      const how = row.kind === 'topuppaid' ? 'Paid by KHQR, confirmed by Bakong' : d.via === 'telegram' ? `Approved on Telegram${d.by ? ` by ${html(d.by)}` : ''}` : `Approved on the website${d.by ? ` by ${html(d.by)}` : ''}`;
+      return `✅ <b>Top-up #${r.id} successful</b>: ${usd(r.amount_cents)}${r.bonus_cents ? ` + ${usd(r.bonus_cents)} bonus` : ''}\n`
+        + `👤 ${html(r.name)} · ${html(r.email)}\n💳 ${html(payName(r.method))} · ${how}\n💼 Balance now ${usd(r.balance_cents)}\n⏰ ${stamp()}`
+        + link(`/admin/customers/${r.user_id}`, 'Open customer');
     }
     if (row.kind === 'topup') {
       const r = db.prepare(`SELECT r.*, u.name, u.email, u.phone, u.contact, u.balance_cents,
@@ -158,23 +170,25 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       const lines = [
         `👤 ${html(r.name)} · ${html(r.email)}`,
         ...(reach.length ? [`📞 ${html(reach.join(' · '))}`] : []),
-        `💳 ${html(payName(r.method))} · Ref <code>${html(r.reference)}</code>`,
+        r.method === 'khqr' ? `💳 ${html(payName(r.method))} · ${r.khqr_riel ? `${r.khqr_riel.toLocaleString('en-US')}៛` : usd(r.amount_cents)} · waiting for the customer to scan`
+          : `💳 ${html(payName(r.method))} · Ref <code>${html(r.reference)}</code>`,
         ...(bonus > 0 ? [`🎁 Bonus +${usd(bonus)} (${(r.bonus_bp / 100).toFixed(r.bonus_bp % 100 ? 1 : 0)}%) when approved`] : []),
         `💼 Balance ${usd(r.balance_cents)} → ${usd(r.balance_cents + r.amount_cents + bonus)} after approval`,
         r.approved_before ? `🗂 ${r.approved_before} earlier top-up${r.approved_before === 1 ? '' : 's'} approved` : '🆕 First top-up from this customer',
-        hasProof('topup_id') ? '📎 Screenshot attached' : '⏳ No screenshot yet',
+        ...(r.method === 'khqr' ? [] : [hasProof('topup_id') ? '📎 Screenshot attached' : '⏳ No screenshot yet']),
         `⏰ ${stamp(r.created_at)}`,
       ];
+      const next = r.method === 'khqr'
+        ? 'It is added by itself once Bakong confirms the payment (you get another message). If the customer paid and nothing happens, check your bank, then tap Approve.'
+        : 'Check the money arrived, then tap Approve.';
       return { single: true, kind: 'topup', markup: topupButtons(r.id),
-        text: `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\n${lines.join('\n')}\n\nCheck the money arrived, then tap Approve.`
+        text: `💰 <b>Top-up request #${r.id}</b>: ${usd(r.amount_cents)}\n${lines.join('\n')}\n\n${next}`
         + link('/admin/payments#topups', 'Open Payments') + link(`/admin/customers/${r.user_id}`, 'Open customer') };
     }
     const o = db.prepare('SELECT * FROM orders WHERE id = ?').get(row.ref_id);
     if (!o) return null;
     const open = link(`/orders/${o.id}`, 'Open the order');
-    if (row.kind === 'paid') {
-      return `✅ <b>Order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}) was paid by KHQR. Bakong confirmed it.${open}`;
-    }
+    if (row.kind === 'paid') return saleText(o, '✅ <b>SALE</b>', 'Paid by KHQR, confirmed by Bakong', open);
     if (row.kind === 'khqrproblem') {
       return `⚠️ <b>Check the KHQR payment for order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}): ${html(why())} It was not marked paid.${open}`;
     }
@@ -185,11 +199,36 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     if (row.kind === 'proof') {
       return o.status === 'pending' ? `📎 <b>Payment screenshot for order ${html(orderNo(o.id))}</b> (${usd(o.total_cents)}). Check your account, then mark it paid.${open}` : null;
     }
-    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id').all(o.id);
-    const lines = items.slice(0, MAX_LINES).map((i) => `• ${html(nameOf(i))} × ${i.qty}`);
+    const paid = o.status !== 'pending';
+    const state = paid ? (o.payment_method === 'wallet' ? 'paid straight away' : 'PAID')
+      : o.payment_method === 'cod' ? 'collect on delivery' : o.payment_method === 'khqr' ? 'waiting for the customer to scan the KHQR' : 'waiting for payment';
+    return saleText(o, paid ? '✅ <b>SALE</b>' : '🛒 <b>New order</b>', state, open);
+  }
+
+  // One purchase: who bought, what, how it was paid and what still has to be done.
+  function saleText(o, title, state, open) {
+    const u = db.prepare('SELECT name, email, balance_cents FROM users WHERE id = ?').get(o.user_id) || {};
+    const items = db.prepare(`SELECT i.*, p.delivery_mode FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id`).all(o.id);
+    const lines = items.slice(0, MAX_LINES).map((i) => `• ${html(nameOf(i))} × ${i.qty} · ${usd(i.unit_price_cents * i.qty)}`);
     if (items.length > MAX_LINES) lines.push(`• and ${items.length - MAX_LINES} more`);
-    const state = o.status !== 'pending' ? 'PAID' : o.payment_method === 'cod' ? 'collect on delivery' : 'waiting for payment';
-    return `🛒 <b>New order ${html(orderNo(o.id))}</b>: ${usd(o.total_cents)}\n${lines.join('\n')}\n${html(payName(o.payment_method))} · ${state}${open}`;
+    const reach = [o.ship_phone, o.contact].map((x) => String(x || '').trim()).filter(Boolean);
+    const paid = o.status !== 'pending';
+    const manual = items.filter((i) => i.delivery_mode !== 'items');
+    const delivery = !paid ? null : !o.is_digital ? `🚚 Ship it to ${html(o.ship_province)}`
+      : !manual.length ? '📦 Codes / links were sent to the customer automatically'
+        : o.delivery_info ? '📦 Delivered' : `📦 You need to send: ${html(manual.map((i) => nameOf(i)).join(', '))}`;
+    return [
+      `${title} · order ${html(orderNo(o.id))}: ${usd(o.total_cents)}`,
+      `👤 ${html(o.ship_name || u.name || '')}${u.email ? ` · ${html(u.email)}` : ''}`,
+      ...(reach.length ? [`📞 ${html(reach.join(' · '))}`] : []),
+      ...lines,
+      ...(o.discount_cents ? [`🏷 Coupon ${html(o.coupon_code || '')}: −${usd(o.discount_cents)}`] : []),
+      `💳 ${html(payName(o.payment_method))} · ${state}`,
+      ...(paid && o.payment_method === 'wallet' ? [`💼 Balance left ${usd(u.balance_cents || 0)}`] : []),
+      ...(o.account_info ? [`🎮 Player ID <code>${html(o.account_info)}</code>`] : []),
+      ...(delivery ? [delivery] : []),
+      `⏰ ${stamp(o.created_at)}`,
+    ].join('\n') + open;
   }
 
   async function drain() {
@@ -202,7 +241,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
       const parts = []; const ids = []; let size = 0;
       const first = messageFor(rows[0], cfg);
       if (first && first.single) { // a product message goes alone, with its button
-        if (!(await send(first.text, first.kind || 'product', first.markup)).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
+        if (!(await send(first.text, first.kind || 'product', first.markup)).ok) { backoff(); return; }
         drop.run(rows[0].id);
         continue;
       }
@@ -213,7 +252,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
         ids.push(row.id);
         if (part) { parts.push(part); size += part.length + 2; }
       }
-      if (parts.length && !(await send(parts.join('\n\n'), 'order')).ok) { retryAt = Date.now() + RETRY_AFTER; return; }
+      if (parts.length && !(await send(parts.join('\n\n'), 'order')).ok) { backoff(); return; }
       for (const id of ids) drop.run(id);
     }
   }
@@ -248,7 +287,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
         if (Date.now() < retryAt) break;
         const r = await send(card('🚨', 'LOW STOCK ALERT', [['Product', nameOf(p)], ['Available', String(Math.max(0, p.stock))]], p.stock > 0 ? p.id : null), 'stock', p.stock > 0 ? buyButton(p.id) : null);
         if (r.ok) put.run(p.id, p.level, Date.now());
-        else { retryAt = Date.now() + RETRY_AFTER; break; }   // not marked as sent, so it is tried again later
+        else { backoff(); break; }   // not marked as sent, so it is tried again later
       }
     } catch (err) {
       log(`Telegram check failed: ${clean(err.message)}`);
@@ -309,7 +348,7 @@ function createNotifier({ db, settings, telegram = {}, baseUrl = '', log = () =>
     const hour = new Date(now + KH).getUTCHours();
     if (hour < cfg.dailyHour || cfg.dailyLast === dayOf(now) || Date.now() < retryAt) return false;
     const r = await sendSummary(now);
-    if (r.ok) settings.markDailySent(dayOf(now)); else retryAt = Date.now() + RETRY_AFTER;
+    if (r.ok) settings.markDailySent(dayOf(now)); else backoff();
     return r.ok;
   }
 

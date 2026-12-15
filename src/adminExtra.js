@@ -128,7 +128,11 @@ function registerAdminExtra(app, { db, render, csrfToken, flash, requireAdmin, t
       if (err.code !== 'LIMIT') throw err;
       result = { error: 'limit' };
     }
-    if (result.ok) { const r = result.request; notices.add(r.user_id, 'topup.approved', r.id, { cents: r.amount_cents + wallet.bonusFor(r.amount_cents, r.bonus_bp) }); }
+    if (result.ok) {
+      const r = result.request;
+      notices.add(r.user_id, 'topup.approved', r.id, { cents: r.amount_cents + wallet.bonusFor(r.amount_cents, r.bonus_bp) });
+      notifier.queue('topupdone', r.id, { via: 'web', by: req.user.name || req.user.email }); // "✅ Top-up successful" on Telegram
+    }
     topupDone(req, res, result, result.request, 'approved');
   });
   app.post('/admin/topups/:id/reject', requireAdmin, (req, res) => {

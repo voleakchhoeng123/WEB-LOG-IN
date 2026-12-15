@@ -125,7 +125,7 @@ test('a real sale triggers it: buying the product down to the low level sends th
   await buy();                                                          // 5 left: this sale makes it low
   assert.ok(await waitFor(() => stockAlerts().length === 1), 'the sale that made it low sent the alert');
   assert.match(stockAlerts()[0], /Product: Sale item\nAvailable: 5/);
-  const all = texts().join('\n');
+  const all = stockAlerts().join('\n'); // stock alerts carry no customer data (the order message does, on purpose)
   for (const secret of ['buyer@gmail.com', '096555111', 'Sok Secret', '@sok_secret']) assert.ok(!all.includes(secret), `the message must not contain ${secret}`);
 });
 

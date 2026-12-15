@@ -129,12 +129,12 @@ function registerAccount(app, { db, render, csrfToken, flash, limiter, requireUs
     const requestId = wallet.addRequest(req.user.id, cents, v.method, v.reference, bonusBp);
     if (req.body.for === 'cart') db.prepare('UPDATE topup_requests SET for_cart = 1 WHERE id = ?').run(requestId);
     if (req.file) proofs.save({ userId: req.user.id, topupId: requestId, file: req.file }); // the screenshot is optional
-    if (v.method === 'khqr') { // the customer scans the QR now; the shop hears about it once Bakong confirms the payment
-      khqrPay.ensure('topup', khqrPay.one('topup', requestId));
+    if (v.method === 'khqr') khqrPay.ensure('topup', khqrPay.one('topup', requestId)); // the QR (and riel amount) first
+    notifier.queue('topup', requestId); // the shop hears about every top-up straight away (KHQR ones again once Bakong confirms)
+    if (v.method === 'khqr') { // the customer scans the QR now; it is credited by itself once Bakong confirms the payment
       flash(req, 'success', t('Scan the QR code below with your bank app. Your balance is updated as soon as you pay.'));
       return res.redirect(`/wallet#pay-${requestId}`);
     }
-    notifier.queue('topup', requestId);
     flash(req, 'success', t('Thank you! Your top-up request was sent. Your balance is updated once the shop confirms the payment.'));
     res.redirect('/wallet');
   });

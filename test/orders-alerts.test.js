@@ -82,15 +82,16 @@ const orderMessages = () => sent.filter((x) => /New order/.test(x));
 const queued = () => db.prepare('SELECT COUNT(*) AS n FROM telegram_queue').get().n;
 
 // ---------------------------------------------------------------- messages
-test('a new order is announced with its number, products, total and payment, and no customer details', async () => {
+test('a new order is announced with who bought, the products, total and payment, but never the codes or the address', async () => {
   const id = codes(); const b = await buyer();
   const oid = await buy(b, id);
   assert.ok(await waitFor(() => orderMessages().length === 1 && queued() === 0));
   const m = orderMessages()[0];
-  assert.match(m, /New order #\d{5}<\/b>: \$5\.00/);
-  assert.match(m, /• Code pack × 1/);
+  assert.match(m, /New order<\/b> · order #\d{5}: \$5\.00/);
+  assert.match(m, /👤 Sok Secret · buyer@gmail\.com/); assert.match(m, /📞 096555111 · @sok_secret/);
+  assert.match(m, /• Code pack × 1 · \$5\.00/);
   assert.match(m, /ABA.*waiting for payment/);
-  for (const secret of ['buyer@gmail.com', '096555111', 'Sok Secret', '@sok_secret', 'Secret street', 'Code pack-1']) assert.ok(!sent.join('\n').includes(secret), secret);
+  for (const secret of ['Secret street', 'Code pack-1']) assert.ok(!sent.join('\n').includes(secret), secret);
   await notifier.scan(); assert.equal(orderMessages().length, 1); // once only
   assert.ok(oid);
 });

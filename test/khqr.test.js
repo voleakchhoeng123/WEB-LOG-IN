@@ -186,14 +186,14 @@ test('a KHQR top-up shows a QR for the amount and is credited by itself once pai
   const page = (await b.req('/wallet')).html;
   assert.match(page, /<svg[^>]*viewBox/); assert.match(page, new RegExp(`data-pay-poll="/wallet/requests/${id}/payment-status"`));
   await notifier.idle(); await notifier.scan();
-  assert.ok(!telegramTexts().some((x) => /Top-up request/.test(x)), 'nothing to approve: no "check and approve" message');
+  assert.ok(telegramTexts().some((x) => /Top-up request #\d+<\/b>[\s\S]*waiting for the customer to scan/.test(x)), 'the shop is told about the new KHQR top-up');
   pay(r);
   db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(id);
   assert.equal(JSON.parse((await b.req(`/wallet/requests/${id}/payment-status`)).html).status, 'approved');
   assert.equal(balance(), 1050); // $10 + 5% bonus
   assert.equal(topup(id).bakong_hash, 'abc123');
   await notifier.idle(); await notifier.scan();
-  assert.ok(telegramTexts().some((x) => /Top-up #\d+<\/b> \(\$10\.00\) was paid by KHQR/.test(x)));
+  assert.ok(telegramTexts().some((x) => /Top-up #\d+ successful<\/b>: \$10\.00 \+ \$0\.50 bonus[\s\S]*Paid by KHQR, confirmed by Bakong[\s\S]*Balance now \$10\.50/.test(x)));
   assert.match((await b.req('/account')).html, /\$10\.50 was added to your balance/);
   db.prepare('UPDATE topup_requests SET khqr_checked_at = NULL WHERE id = ?').run(id);
   await checkKhqr(); assert.equal(balance(), 1050, 'never credited twice');

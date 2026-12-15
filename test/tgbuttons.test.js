@@ -67,6 +67,8 @@ test('Approve asks first, then credits once (with the bonus), tells the customer
   assert.match(last('answerCallbackQuery').text, /Approved\. dara@gmail\.com now has \$12\.50/);
   assert.match(last('editMessageReplyMarkup').reply_markup.inline_keyboard[0][0].text, /Approved by Milo · balance \$12\.50/);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM notices WHERE user_id = ? AND kind = 'topup.approved'").get(u).n, 1);
+  await notifier.idle();
+  assert.match(calls.filter((c) => c.method === 'sendMessage').map((c) => c.body.text).join('\n'), new RegExp(`Top-up #${id} successful</b>: \\$10\\.00 \\+ \\$0\\.50 bonus[\\s\\S]*Approved on Telegram by Milo[\\s\\S]*Balance now \\$12\\.50`));
   const log = db.prepare("SELECT * FROM activity_log WHERE action = 'topup.approved_tg'").get();
   assert.deepEqual(JSON.parse(log.detail), { email: 'dara@gmail.com', amount: '$10.00 (+$0.50 bonus)', who: 'Milo' });
   // an old "Yes" tapped again (or a second person) never pays twice

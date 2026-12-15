@@ -376,3 +376,57 @@ test('a normal top-up (not from checkout) just reloads the balance page, bonus i
   const s = JSON.parse((await b.req(`/wallet/requests/${r.id}/payment-status`)).html);
   assert.equal(s.status, 'approved'); assert.equal(s.next, undefined); assert.equal(balance(), 525);
 });
+
+// ---------------------------------------------------------------- every top-up is told on Telegram straight away, KHQR included
+test('a KHQR top-up sends a Telegram alert as soon as it is asked for, with Approve / Reject buttons', async () => {
+  const b = await buyer();
+  const wallet = (await b.req('/wallet')).html;
+  const fd = new FormData(); for (const [k, v] of Object.entries({ _csrf: wallet.match(/name="_csrf" value="([^"]+)"/)[1], amount: '2.00', method: 'khqr' })) fd.append(k, v);
+  tgSent.length = 0;
+  await b.req('/wallet/topup', { method: 'POST', body: fd });
+  await notifier.idle();
+  const r = db.prepare('SELECT * FROM topup_requests ORDER BY id DESC').get();
+  const text = tgSent.find((x) => new RegExp(`Top-up request #${r.id}`).test(x));
+  assert.ok(text, 'no Telegram alert for the KHQR top-up');
+  assert.match(text, /Bakong KHQR \(scan with any bank app\) · 8,200៛ · waiting for the customer to scan/);
+  assert.match(text, /added by itself once Bakong confirms the payment/);
+  assert.doesNotMatch(text, /screenshot/i);
+});
+
+// ---------------------------------------------------------------- sale and "top-up successful" alerts
+test('buying straight from the balance sends a SALE alert: who, what, paid from the balance, balance left, delivered by itself', async () => {
+  const b = await buyer();
+  const u = db.prepare("SELECT id FROM users WHERE email = 'buyer@gmail.com'").get();
+  db.prepare('UPDATE users SET balance_cents = 1000 WHERE id = ?').run(u.id);
+  await b.submit('/shop', '/cart/add', { product_id: String(codes()), qty: '1' });
+  const review = await b.submit('/checkout', null, { name: 'Dara', phone: '096555111', contact: '@dara', payment: 'wallet' });
+  const expect = review.html.match(/name="expect" value="(\d+)"/)[1];
+  tgSent.length = 0;
+  await b.submit('/checkout', null, { name: 'Dara', phone: '096555111', contact: '@dara', payment: 'wallet', step: 'confirm', expect });
+  await notifier.idle();
+  const m = tgSent.find((x) => /SALE<\/b>/.test(x));
+  assert.ok(m, 'no SALE alert');
+  assert.match(m, /✅ <b>SALE<\/b> · order #\d+: \$5\.50/);
+  assert.match(m, /👤 Dara · buyer@gmail\.com/);
+  assert.match(m, /• Code pack × 1 · \$5\.50/);
+  assert.match(m, /Account balance · paid straight away/);
+  assert.match(m, /💼 Balance left \$4\.50/);
+  assert.match(m, /Codes \/ links were sent to the customer automatically/);
+  assert.doesNotMatch(m, /CODE-1/); // the code itself never goes to Telegram
+});
+
+test('approving a top-up on the website sends "Top-up successful" with the new balance', async () => {
+  db.prepare("INSERT OR REPLACE INTO settings (key, value, updated_at) VALUES ('promo.topup_bonus', '0', 1)").run();
+  await buyer();
+  const u = db.prepare("SELECT id FROM users WHERE email = 'buyer@gmail.com'").get();
+  const id = Number(db.prepare("INSERT INTO topup_requests (user_id, amount_cents, method, reference, bonus_bp, created_at) VALUES (?, 300, 'acleda', 'TU-9', 0, ?)").run(u.id, Date.now()).lastInsertRowid);
+  const a = await boss();
+  tgSent.length = 0;
+  await a.submit('/admin/payments', `/admin/topups/${id}/approve`, {});
+  await notifier.idle();
+  const m = tgSent.find((x) => /successful/.test(x));
+  assert.ok(m, 'no success alert');
+  assert.match(m, new RegExp(`✅ <b>Top-up #${id} successful</b>: \\$3\\.00`));
+  assert.match(m, /ACLEDA \/ KHQR · Approved on the website by Boss/);
+  assert.match(m, /Balance now \$3\.00/);
+});
