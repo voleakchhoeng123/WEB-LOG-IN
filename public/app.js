@@ -374,3 +374,21 @@ document.querySelectorAll('[data-copy]').forEach(function (b) {
     else { box.select(); try { document.execCommand('copy'); done(); } catch (e) { /* the text is selected: they can copy it */ } }
   });
 });
+
+// Quick edit (admin): profit updates as you type; a chosen photo shows "✓ New photo".
+document.querySelectorAll('tr[data-qe]').forEach(function (row) {
+  var price = row.querySelector('[data-qe-price]'); var cost = row.querySelector('[data-qe-cost]');
+  var out = row.querySelector('[data-qe-profit]');
+  function update() {
+    var p = Number(price.value); var c = Number(cost.value);
+    if (!price.value.trim() || !cost.value.trim() || !isFinite(p) || !isFinite(c)) { out.textContent = '—'; return; }
+    var cents = Math.round(p * 100) - Math.round(c * 100);
+    out.textContent = (cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2) + (p > 0 ? ' · ' + Math.round(cents / Math.round(p * 100) * 100) + '%' : '');
+    out.className = cents < 0 ? 'zero-txt' : '';
+  }
+  if (price && cost && out) { price.addEventListener('input', update); cost.addEventListener('input', update); }
+  var file = row.querySelector('input[type=file]'); var pick = row.querySelector('[data-qe-pick]');
+  if (file && pick) file.addEventListener('change', function () {
+    if (file.files && file.files.length) { pick.textContent = pick.getAttribute('data-done'); pick.className = 'qe-picked'; }
+  });
+});

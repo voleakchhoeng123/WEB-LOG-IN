@@ -820,6 +820,75 @@ function registerShop(app, { db, render, csrfToken, flash, limiter, shop, notifi
     res.redirect('/admin/products');
   });
 
+  // ---------- Quick edit: every product on one page (photo, price, your cost, stock) ----------
+  // One "Save all". Every row is checked first; if anything is wrong, nothing is saved.
+  // (Registered before /admin/products/:id so "quick-edit" is never read as a product number.)
+  const quickList = () => db.prepare('SELECT * FROM products ORDER BY active DESC, id DESC').all();
+  const quickValues = (p) => ({ price: (p.price_cents / 100).toFixed(2), cost: p.cost_cents === null ? '' : (p.cost_cents / 100).toFixed(2), stock: String(p.stock) });
+  const setPriceCost = db.prepare('UPDATE products SET price_cents = ?, cost_cents = ? WHERE id = ?');
+  const quickPage = (req, products, values, errors = {}) => sv.adminQuickEdit({ products, values, errors, rate, csrf: csrfToken(req) });
+
+  app.get('/admin/products/quick-edit', requireAdmin, (req, res) => {
+    const products = quickList();
+    res.send(render(req, 'Quick edit', quickPage(req, products, Object.fromEntries(products.map((p) => [p.id, quickValues(p)])))));
+  });
+
+  app.post('/admin/products/quick-edit', requireAdmin, (req, res) => {
+    const products = quickList();
+    const files = new Map((req.files || []).filter((f) => f.size > 0).map((f) => [f.fieldname, f]));
+    const values = {}; const errors = {}; const plan = [];
+    for (const p of products) {
+      const field = (k) => req.body?.[`${k}_${p.id}`];
+      if (field('price') === undefined) { values[p.id] = quickValues(p); continue; } // added after the page was opened
+      const v = { price: text(field('price')), cost: text(field('cost')), stock: field('stock') === undefined ? String(p.stock) : text(field('stock')) };
+      values[p.id] = v;
+      const errs = [];
+      const cents = parseUsd(v.price);
+      if (cents === null) errs.push(t('Price must be a number like 12.50.'));
+      const cost = v.cost === '' ? null : parseUsd(v.cost);
+      if (v.cost !== '' && cost === null) errs.push(t('Your cost must be a number like 8.00, or empty.'));
+      let stock = p.stock;
+      const was = text(field('was'));
+      // Stock is only changed when the admin changed the number; a sale since the page opened is never overwritten.
+      if (p.delivery_mode !== 'items' && field('stock') !== undefined && v.stock !== was) {
+        if (!/^\d{1,6}$/.test(v.stock)) errs.push(t('Stock must be a whole number from 0 to 999999.'));
+        else if (was !== String(p.stock)) { errs.push(t('Stock changed since you opened this page (it is now {n}). Please check and try again.', { n: p.stock })); v.stock = String(p.stock); }
+        else stock = Number(v.stock);
+      }
+      const file = files.get(`photo_${p.id}`);
+      const badPhoto = photos.check(file);
+      if (badPhoto) errs.push(t(badPhoto));
+      if (errs.length) errors[p.id] = errs;
+      plan.push({ p, cents, cost, stock, file });
+    }
+    if (Object.keys(errors).length) {
+      return res.status(400).send(render(req, 'Quick edit', quickPage(req, products, values, errors)));
+    }
+    let changed = 0;
+    tx(() => {
+      for (const { p, cents, cost, stock, file } of plan) {
+        let touched = false;
+        if (cents !== p.price_cents || cost !== p.cost_cents) {
+          setPriceCost.run(cents, cost, p.id); touched = true;
+          if (cents !== p.price_cents) {
+            activity.log(req.user.id, 'product.price', { name: p.name, old: usd(p.price_cents), new: usd(cents) });
+            notifier.queue('price', p.id, { old: p.price_cents, new: cents });
+          }
+          if (cost !== p.cost_cents) activity.log(req.user.id, 'product.edited', { name: p.name });
+        }
+        if (stock !== p.stock) {
+          q.setStock.run(stock, p.id); q.insertStockLog.run(p.id, req.user.id, p.stock, stock, Date.now()); touched = true;
+          activity.log(req.user.id, 'stock.set', { name: p.name, old: p.stock, new: stock });
+          if (stock > p.stock) notifier.queue('restock', p.id, { n: stock - p.stock, old: p.stock, new: stock });
+        }
+        if (file) { photos.save(p.id, file); activity.log(req.user.id, 'product.edited', { name: p.name }); touched = true; }
+        if (touched) changed++;
+      }
+    });
+    flash(req, 'success', changed ? t('Saved changes to {n} products.', { n: changed }) : t('Nothing changed.'));
+    res.redirect('/admin/products/quick-edit');
+  });
+
   app.get('/admin/products/:id/edit', requireAdmin, (req, res) => {
     const p = toId(req.params.id) && q.product.get(toId(req.params.id));
     if (!p) return notFound(req, res);

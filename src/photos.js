@@ -7,16 +7,22 @@ const { sniff } = require('./proofs');
 
 const MAX_PHOTO = 5 * 1024 * 1024;
 const FORM_PATHS = /^\/admin\/products(\/\d+)?\/?$/; // the new-product form and the edit form
+const QUICK_PATH = /^\/admin\/products\/quick-edit\/?$/; // every product on one page: one photo per row (photo_<id>)
+const QUICK_MAX_FILES = 20;
 const NOT_A_PICTURE = 'Please choose a picture (JPG, PNG or WebP).';
 
 // Reads the product form when it carries a photo. Signed-in admins only, and only on the product form addresses.
 // The form can also hold a long pasted list of links or codes, hence the large text limit.
 function photoParser(onTooBig) {
   const parse = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO, files: 1, fields: 30, fieldSize: 2 * 1024 * 1024, parts: 32 } }).single('photo');
+  // Quick edit: many short fields (price, cost, stock per product) and up to QUICK_MAX_FILES photos.
+  const parseQuick = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_PHOTO, files: QUICK_MAX_FILES, fields: 4000, fieldSize: 200, parts: 4100 } }).any();
   return (req, res, next) => {
-    if (req.method !== 'POST' || !FORM_PATHS.test(req.path) || !req.is('multipart/form-data')) return next();
+    if (req.method !== 'POST' || !req.is('multipart/form-data')) return next();
+    const quick = QUICK_PATH.test(req.path);
+    if (!quick && !FORM_PATHS.test(req.path)) return next();
     if (!req.session.userId || !req.session.adminLogin) return next();
-    parse(req, res, (err) => (err ? runWith(detect(req), () => onTooBig(req, res)) : next()));
+    (quick ? parseQuick : parse)(req, res, (err) => (err ? runWith(detect(req), () => onTooBig(req, res)) : next()));
   };
 }
 
@@ -55,4 +61,4 @@ function registerPhotos(app, { photos }) {
 // The picture to show for a product: an uploaded photo first, else the https link typed on the form.
 const imageOf = (p) => (p.photo_at ? `/photos/${p.id}?v=${p.photo_at}` : p.image_url || '');
 
-module.exports = { photoParser, createPhotos, registerPhotos, imageOf, MAX_PHOTO };
+module.exports = { photoParser, createPhotos, registerPhotos, imageOf, MAX_PHOTO, QUICK_MAX_FILES };

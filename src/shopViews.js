@@ -7,7 +7,7 @@ const { PROVINCES, STATUSES, STATUS_LABEL, PAYMENT_LABEL, PRODUCT_TYPES, TYPE_LA
   STOCK_FILTER_LABEL, STATUS_FILTER_LABEL, DELIVERY_FILTER_LABEL, RANGE_LABEL } = require('./shopData');
 
 const MAX_QTY = 20;
-const { imageOf } = require('./photos');
+const { imageOf, QUICK_MAX_FILES } = require('./photos');
 const price = (cents, rate) =>
   `<span class="price">${usd(cents)}</span> <span class="khr">≈ ${khr(cents, rate)}</span>`;
 const { liveSale } = require('./promos');
@@ -849,6 +849,7 @@ const shopViews = {
   adminProducts: ({ products, rate, filters = {}, filtersActive = false, categories = [], total = products.length }) => `
     <div class="shop-head"><h1>${t('Products')}</h1>
       <div class="head-actions"><a class="btn ghost small" href="/admin/categories">${t('Categories')}</a>
+        ${total ? `<a class="btn ghost small" href="/admin/products/quick-edit">✎ ${t('Quick edit')}</a>` : ''}
         <a class="btn small" href="/admin/products/new">${t('Add product')}</a></div></div>
     <p class="page-sub">${t('Add and edit products, add stock, and manage categories.')}</p>
     ${total ? productFilterBar({ filters, categories, shown: products.length, total, active: filtersActive }) : ''}
@@ -864,6 +865,57 @@ const shopViews = {
     </table></div></div>` : total ? `<section class="card solo"><p>${t('No products match your filters.')}</p>
       <p><a class="btn ghost" href="/admin/products">${t('Clear filters')}</a></p></section>`
       : `<section class="card solo"><p>${t('No products yet.')}</p></section>`}`,
+
+  // Every product on one page: photo, price, your cost, profit and stock, saved together.
+  adminQuickEdit: ({ products, values, errors = {}, rate, csrf }) => {
+    const live = products.filter((p) => p.active);
+    const count = (fn) => live.filter(fn).length;
+    const missing = [
+      [count((p) => !imageOf(p)), t('without a photo')],
+      [count((p) => p.cost_cents === null), t('without your cost')],
+      [count((p) => p.stock < 1), t('out of stock')],
+    ].filter(([n]) => n);
+    const profitCell = (v) => {
+      const price = Number(v.price); const cost = v.cost === '' ? NaN : Number(v.cost);
+      if (!Number.isFinite(price) || !Number.isFinite(cost)) return '—';
+      const cents = Math.round(price * 100) - Math.round(cost * 100);
+      return `<span class="${cents < 0 ? 'zero-txt' : ''}">${usd(cents)}</span>${price > 0 ? `<div class="muted-sm">${Math.round((cents / Math.round(price * 100)) * 100)}%</div>` : ''}`;
+    };
+    const failed = Object.keys(errors).length;
+    return `
+    ${backButton('/admin/products', t('← Products'))}
+    <div class="shop-head"><h1>${t('Quick edit')}</h1></div>
+    <p class="page-sub">${t('Change photos, prices, your costs and stock for every product here, then press Save all once.')}</p>
+    ${failed ? `<div class="flash error" role="alert"><p>${t('Nothing was saved. Please fix the rows marked in red. If you chose photos, choose them again.')}</p></div>` : ''}
+    ${missing.length ? `<p class="qe-todo">${t('To do:')} ${missing.map(([n, label]) => `<span class="chip">${n} ${esc(label)}</span>`).join(' ')}</p>`
+      : live.length ? `<p class="qe-todo">✓ ${t('Every product on sale has a photo, a cost and stock.')}</p>` : ''}
+    <form method="post" action="/admin/products/quick-edit" enctype="multipart/form-data" class="qe-form">
+      ${csrfInput(csrf)}
+      <div class="card"><div class="table-wrap"><table class="qe-table">
+        <thead><tr><th>${t('Photo')}</th><th>${t('Product')}</th><th>${t('Price')} ($)</th><th>${t('Your cost')} ($)</th><th>${t('Profit')}</th><th>${t('Stock')}</th></tr></thead>
+        <tbody>${products.map((p) => {
+          const v = values[p.id] || {}; const errs = errors[p.id] || [];
+          const id = p.id;
+          return `<tr class="${errs.length ? 'qe-bad' : ''}${p.active ? '' : ' qe-hidden'}" data-qe>
+          <td class="qe-photo"><span class="qe-thumb">${thumb(p)}</span>
+            <label class="btn ghost small"><span data-qe-pick data-done="${esc(t('✓ New photo'))}">${imageOf(p) ? t('Change') : t('Add photo')}</span>
+              <input type="file" name="photo_${id}" accept="image/jpeg,image/png,image/webp" class="sr-only"></label></td>
+          <td class="qe-name"><a href="/admin/products/${id}/edit">${esc(p.name)}</a>${p.active ? '' : ` <span class="badge cancelled">${t('Hidden')}</span>`}
+            ${errs.length ? `<ul class="qe-errs">${errs.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}</td>
+          <td data-label="${esc(t('Price'))} ($)"><input name="price_${id}" value="${esc(v.price)}" inputmode="decimal" maxlength="12" required aria-label="${esc(t('Price'))}" data-qe-price>
+            <div class="muted-sm">${Number.isFinite(Number(v.price)) ? khr(Math.round(Number(v.price) * 100), rate) : ''}</div></td>
+          <td data-label="${esc(t('Your cost'))} ($)"><input name="cost_${id}" value="${esc(v.cost)}" inputmode="decimal" maxlength="12" placeholder="—" aria-label="${esc(t('Your cost'))}" data-qe-cost></td>
+          <td data-label="${esc(t('Profit'))}"><span data-qe-profit>${profitCell(v)}</span></td>
+          <td data-label="${esc(t('Stock'))}">${p.delivery_mode === 'items'
+            ? `<strong class="${p.stock < 1 ? 'zero-txt' : p.stock <= 5 ? 'low-txt' : ''}">${p.stock}</strong><div><a class="muted-sm" href="/admin/products/${id}/items">${t('Add codes')}</a></div>`
+            : `<input type="hidden" name="was_${id}" value="${p.stock}"><input name="stock_${id}" value="${esc(v.stock)}" inputmode="numeric" maxlength="6" class="qe-stock${p.stock < 1 ? ' zero' : ''}" aria-label="${esc(t('Stock'))}">`}</td>
+        </tr>`;
+        }).join('')}</tbody>
+      </table></div></div>
+      <div class="qe-save"><span class="muted-sm">${t('Profit is price minus your cost, before payment fees. Up to {n} photos per save.', { n: QUICK_MAX_FILES })}</span>
+        <button class="btn">${t('Save all')}</button></div>
+    </form>`;
+  },
 
   adminAddStock: ({ p, csrf }) => {
     const n = productNames(p);

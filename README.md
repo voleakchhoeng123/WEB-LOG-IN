@@ -575,6 +575,13 @@ All four are set up in *More → Promotions & Coupons*.
   its name (any case, English or Khmer) or its number. Columns pasted straight from Excel (tabs) work too, as
   does a CSV file (Excel: *File → Save As → CSV*). A title line is skipped, duplicates are skipped, and if any
   line has a problem nothing is added, so a half upload cannot happen.
+- **Quick edit** (*Products → ✎ Quick edit*): every product on one page, with its photo, price, your cost, profit
+  and stock. Change as many as you like, then press **Save all** once. At the top, *To do* counts products on
+  sale without a photo, without a cost, or out of stock. Profit (price − your cost, before payment fees) updates
+  as you type. Up to 20 photos per save. If any row is wrong, nothing is saved and the rows are marked in red.
+  Stock is only changed where you changed the number, and if a sale happened since you opened the page you are
+  asked to check first, so a sale is never overwritten. Products delivered from a list show their count and an
+  *Add codes* link instead (their stock is the list).
 
 
 ## Look and feel
